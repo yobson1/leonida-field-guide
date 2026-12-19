@@ -79,6 +79,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
       if (item.kind == Card)
         syncItem(item, false, pool, showCard(path, item.setTitle));
     refreshCardRows();
+    refreshLegendIcons(pool);
   }
   if (!audit.done)
     return;

@@ -153,15 +153,17 @@ void iconLookup(uintptr_t, pengvin_regs_t *r) {
   r->rdx = 1;
   ++icons;
 }
+std::array<std::atomic<U>, setTitles.size() + 1> legendHandles{};
 void legendIcon(uintptr_t, pengvin_regs_t *r) {
   U key = readAt<U>(r->rsi);
-  if (key != cardsTitle && !std::ranges::contains(setTitles, key) &&
-      !detail(key))
+  auto it = std::ranges::find(setTitles, key);
+  if (key != cardsTitle && it == setTitles.end() && !detail(key))
     return;
-  auto style = cardPin;
-  style.fullSize = false;
-  stylePin(readAt<Word>(host->title_base + 0x7bc6828),
-           readAt<U>(r->rdi + 0x140), style);
+  U handle = readAt<U>(r->rdi + 0x140);
+  if (key == cardsTitle || it != setTitles.end())
+    legendHandles[key == cardsTitle ? 0 : 1 + (it - setTitles.begin())].store(
+        handle);
+  stylePin(readAt<Word>(host->title_base + 0x7bc6828), handle, cardLegendIcon);
   ++legendTints;
 }
 // PengVIn skippable calls use zero to run the original function.
@@ -231,6 +233,13 @@ void rowLookup(uintptr_t site, pengvin_regs_t *r) {
   ++queries;
 }
 } // namespace
+// The game reapplies its default palette after constructing legend blips.
+// Refresh only the saved generation-tagged handles, never ordinary map pins.
+void refreshLegendIcons(Word pool) {
+  for (auto &entry : legendHandles)
+    if (auto h = entry.load())
+      stylePin(pool, h, cardLegendIcon);
+}
 void refreshCardRows() {
   std::array<std::vector<Row>, setTitles.size()> rows;
   for (const auto &item : items) {
@@ -257,8 +266,15 @@ void refreshCardRows() {
     for (size_t j = 0; j < list.rows.size(); ++j) {
       U label = list.rows[j].label;
       auto &d = list.details[j];
-      d.config = {label,         0, 8,          label, cardPin.sprite,
-                  cardPin.style, 0, 0xe145e453, {}};
+      d.config = {label,
+                  0,
+                  8,
+                  label,
+                  cardLegendIcon.sprite,
+                  cardLegendIcon.style,
+                  0,
+                  0xe145e453,
+                  {}};
       std::ranges::fill(d.parents.control, 0x80);
       d.parents.control[0] = label & 127;
       d.parents.slots[0] = {label, 0, 1, 1, &setTitles[i]};
@@ -290,8 +306,15 @@ void stageCardMenu() {
     U key = i ? setTitles[i - 1] : cardsTitle;
     std::ranges::fill(group.control, 0x80);
     group.control[0] = key & 127;
-    group.slots[0] = {key,           0, i ? 8u : 16u, key, cardPin.sprite,
-                      cardPin.style, 0, 0xe145e453,   {}};
+    group.slots[0] = {key,
+                      0,
+                      i ? 8u : 16u,
+                      key,
+                      cardLegendIcon.sprite,
+                      cardLegendIcon.style,
+                      0,
+                      0xe145e453,
+                      {}};
   }
   auto &h = host->hooks;
   auto hook = [&](Word offset, std::initializer_list<uint8_t> bytes, auto cb) {

@@ -17,6 +17,7 @@ constexpr bool showCard(LegendPath path, U set) {
   return !path[1] && !path[2];
 }
 void stageCardMenu();
+void refreshLegendIcons(Word pool);
 void refreshCardRows();
 void logCardMenu();
 } // namespace guide

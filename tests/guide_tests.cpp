@@ -75,6 +75,7 @@ int main() {
     }
     return true;
   };
+  expectedStyle = 0xbc921ddd;
   Item item{123, Card, {1, 2, 3, 0}};
   syncItem(item, false);
   assert(!active);
@@ -89,6 +90,7 @@ int main() {
   syncItem(item, false);
   assert(active);
   syncItem(item, true);
+  expectedStyle = 0;
   assert(!active);
   for (auto s : seeds)
     assert(classify(0, s.key) == s.kind);
@@ -383,6 +385,7 @@ int main() {
   syncItem(tag, true);
   assert(!active);
   draw.r12 = 0;
+  marker[34] = photoPin.style;
   marker[64] = photoPin.sprite;
   marker[67] = 0;
   stylePin((Word)pool, 0x112, photoPin);
@@ -433,7 +436,8 @@ int main() {
     regs.r9 = readAt<U>(readAt<Word>(cardsNode + 16) + i * 40);
     hooks.at(0x2b121f1)(0, &regs);
     assert(readAt<U>(regs.rdx + 16) == setTitles[i] &&
-           readAt<U>(regs.rdx + 32) == cardPin.sprite);
+           readAt<U>(regs.rdx + 32) == cardPin.sprite &&
+           readAt<U>(regs.rdx + 36) == 0x50a12a3a);
   }
   assert(showCard({explorationRoot}, setTitles[2]));
   assert(showCard({explorationRoot, cardsTitle, setTitles[2]}, setTitles[2]));
@@ -444,11 +448,14 @@ int main() {
   Word managerAddr = (Word)pool;
   api.title_base = Word(&managerAddr) - 0x7bc6828;
   regs.rdi = self;
+  marker[34] = cardLegendIcon.style;
   regs.rsi = Word(&setTitles[2]);
   marker[64] = cardPin.sprite;
   marker[60] = 0xff64d4ff;
   marker[67] = 0;
   hooks.at(0x2b1be5c)(0, &regs);
+  marker[60] = 0xff64d4ff;
+  refreshLegendIcons((Word)pool);
   assert(marker[60] == 0xff111111 && marker[61] == 0x8864d4ff && !marker[67]);
   items.clear();
   items.push_back({123, Card, xyz, 0, 0, 123});
