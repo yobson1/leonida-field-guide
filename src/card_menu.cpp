@@ -165,6 +165,24 @@ void legendIcon(uintptr_t, pengvin_regs_t *r) {
   ++legendTints;
 }
 // PengVIn skippable calls use zero to run the original function.
+// The map script resolves individual location rows via 3ce31f0, passing
+// the row key by address. Return the existing named coordinate pin only for
+// active card rows. A zero result lets PengVIn run the original lookup.
+std::atomic<U> cardBlips{}, pendingBlips{};
+void locationBlip(uintptr_t, pengvin_regs_t *r) {
+  r->rax = 0;
+  if (!r->rcx)
+    return;
+  U key;
+  memcpy(&key, reinterpret_cast<const void *>(r->rcx), sizeof key);
+  if (auto d = detail(key)) {
+    r->rax = d->handle.load();
+    if (r->rax)
+      ++cardBlips;
+    else
+      ++pendingBlips;
+  }
+}
 void cardConfig(uintptr_t, pengvin_regs_t *r) {
   auto d = detail(r->rcx);
   r->rax = d ? Word(&d->config.flags) : 0;
@@ -258,6 +276,8 @@ void refreshCardRows() {
         d->handle.store(item.handle);
 }
 void logCardMenu() {
+  report("card location blips resolved=%u pending=%u", cardBlips.load(),
+         pendingBlips.load());
   report("card links parents=%u icons=%u names=%u coords=%u legend styles=%u",
          parents.load(), icons.load(), names.load(), coords.load(),
          legendTints.load());
@@ -296,6 +316,8 @@ void stageCardMenu() {
                           host->title_base + target, cb, nullptr, site, nullptr,
                           true);
     };
+    bool blip = callHook(0x3ce31fe, 0x2f6a610, locationBlip);
+    report("card location blip hook=%d", blip);
     bool tint = hook(0x2b1be5c, {0x8b, 0xaf, 0x40, 1, 0, 0}, legendIcon);
     bool icon =
         hook(0x2b1bd55, {0x89, 0xf9, 0xff, 0xca, 0x41, 0x80, 0xe0, 0x7f},
