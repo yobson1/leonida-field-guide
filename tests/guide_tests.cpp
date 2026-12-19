@@ -512,4 +512,23 @@ int main() {
   assert(!regs.rax);
   hooks.at(0x2b1bd55)(0, &regs);
   assert(!regs.rax);
+
+  // The cursor must follow the selected row even within a single set.
+  items.clear();
+  for (U i = 0; i < 2; ++i) {
+    Item card{100 + i, Card, {float(100 + i), 2, 3, 0}, 42 + i, 0, 500 + i};
+    card.available = true;
+    card.setTitle = setTitles[2];
+    items.push_back(card);
+  }
+  refreshCardRows();
+  for (U i : {0u, 1u, 0u}) {
+    selectedLabel = 500 + i;
+    resolve(0, &lookup);
+    assert(lookup.rax == 42 + i);
+    regs.rcx = Word(&target);
+    regs.rdx = selectedLabel;
+    hooks.at(0x3cd2450)(0, &regs);
+    assert(target.x == 100 + i);
+  }
 }
