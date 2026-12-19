@@ -1,0 +1,500 @@
+#include "card_menu.hpp"
+#include "legend.hpp"
+#include "models.hpp"
+#include "registry.hpp"
+using namespace guide;
+#include <cassert>
+int main() {
+  pengvin_host_api_t api{};
+  host = &api;
+  static bool found = true, active = false, discovered = false;
+  static U expectedStyle = 0;
+  api.natives.invoke = [](Word native, const Word *args, size_t count,
+                          Word *out, size_t) {
+    switch (native) {
+    case 0x40E921D099D2C9B5:
+      assert(count == 2 && args[0] == 42 && args[1] == 0x707a120f);
+      *out = 1;
+      break;
+    case 0xF812ADA38B08B2CD:
+      assert(count == 3 && args[0] == 42 &&
+             (args[1] == 0x9ada7cc9 || args[1] == photoPin.sprite));
+      break;
+    case MODEL:
+      *out = 0x330de6c9bd1b2420ULL;
+      break;
+    case BLIP_COORDS: {
+      assert(count == 2 && args[0] == 77);
+      Position p{1, 2, 3, 0};
+      memcpy(out, &p, sizeof p);
+      break;
+    }
+    case 0xDDBB343E2839E45E:
+      assert(args[0] == 42 && (args[1] == 0x138b769a || args[1] == boardTitle ||
+                               args[1] == tagTitle));
+      break;
+    case 0xF57F32D06A5B1F7F:
+      *out = 77;
+      break;
+    case NAME:
+      *reinterpret_cast<U *>(args[1]) = 123;
+      *out = 1;
+      break;
+    case CATEGORY:
+      *reinterpret_cast<U *>(args[1]) = 999;
+      *out = 1;
+      break;
+    case DISCOVERED:
+      *out = discovered;
+      break;
+    case 0xBCB25652C4E6398B:
+      *out = 0;
+      break;
+    case FOUND:
+      *out = found;
+      break;
+    case ADD:
+      if (expectedStyle)
+        assert(args[0] == expectedStyle);
+      assert(!active && count == 3 && args[1] == 0x400000003f800000 &&
+             args[2] == 0x40400000);
+      active = true;
+      *out = 42;
+      break;
+    case EXISTS:
+      assert(args[0] == 42);
+      *out = active;
+      break;
+    case REMOVE:
+      assert(active && *(Word *)args[0] == 42);
+      *(Word *)args[0] = 0;
+      active = false;
+      break;
+    default:
+      return false;
+    }
+    return true;
+  };
+  Item item{123, Card, {1, 2, 3, 0}};
+  syncItem(item, false);
+  assert(!active);
+  found = false;
+  syncItem(item, false);
+  syncItem(item, false);
+  assert(active);
+  found = true;
+  syncItem(item, false);
+  assert(!active);
+  found = false;
+  syncItem(item, false);
+  assert(active);
+  syncItem(item, true);
+  assert(!active);
+  for (auto s : seeds)
+    assert(classify(0, s.key) == s.kind);
+  for (auto name : {"store", "robbery", "kenton_treasure_dive"})
+    assert(!classify(hash(name), 0));
+
+  assert(!classify(0, 0xbd1b2420));
+  api.log = [](uintptr_t, pengvin_log_level_t, pengvin_utf8_t) {};
+  for (auto set : cardSets)
+    assert(classify(set, 0) == Card);
+  api.memory.read = [](uintptr_t a, uint8_t *out, size_t n) {
+    memcpy(out, (void *)a, n);
+    return true;
+  };
+  CardTracker cards;
+  Word placement[10]{};
+  Position xyz{1, 2, 3, 0};
+  memcpy(placement, &xyz, sizeof xyz);
+  Word request[15] = {(Word)placement, 0x4db, 0, 0x330de6c9bd1b2420ULL};
+  Word cardPool[] = {(Word)request, 120ULL | (1ULL << 32)};
+  Word slot = (Word)cardPool;
+  api.title_base = (Word)&slot - 0x875e8c8;
+  cards.sets.back().push_back({123, 0x138b769a, 0x330de6c9bd1b2420ULL});
+  cards.models[request[3]] = {cards.sets.size() - 1, 0};
+  // Stale record with matching low word must be ignored.
+  found = false;
+  placement[9] = 0x4db;
+  cards.poll();
+  assert(items.empty());
+  // Angel - Silver placement in 1.0.2.1.
+  placement[9] = (0x4dbULL << 32) | 1;
+
+  found = true;
+  cards.poll();
+  assert(items.empty() && cards.located == 0);
+  found = false;
+  cards.poll();
+  cards.poll();
+  assert(items.size() == 1 && cards.located == 1 &&
+         items.front().label == 0x138b769a);
+  syncItem(items.front(), false);
+  assert(active);
+  found = true;
+  syncItem(items.front(), false);
+  assert(!active);
+  items.clear();
+  found = false;
+  api.memory.write = [](uintptr_t a, const uint8_t *src, size_t len) {
+    memcpy((void *)a, src, len);
+    return true;
+  };
+  Word data[16] = {}, object[2] = {0, (Word)data};
+  Node node{123, 0, (Word)object, 0};
+  Word chain = (Word)&node;
+  current = {(Word)&chain, 1, 0};
+  audit.start();
+  scan(current);
+  assert(audit.matched == 1 && items.empty());
+  LocationGroup group{};
+  group.slots[0].id = 77;
+  group.slots[0].anchors = 1;
+  Word runtime[16] = {123};
+  group.slots[0].runtime = (Word)runtime;
+  group.control[0] = 77;
+  Word manager[] = {1, (Word)&group};
+  api.title_base = (Word)manager - 0x9e25070;
+  audit.inspectLocations();
+  assert(audit.done && audit.locations == 1 && items.size() == 1 &&
+         items[0].kind == Card);
+  syncItem(items[0], false);
+  assert(active);
+  found = true;
+  syncItem(items[0], false);
+  assert(!active);
+  items.clear();
+  audit.start();
+  audit.unresolved[123] = Card;
+  group.slots[0].anchors = 2;
+  audit.inspectLocations();
+  assert(audit.valid == 2 && items.empty());
+
+  U definition[14] = {};
+  U entry[] = {0xf9bfc9a0, 0x138b769a};
+  Word attrs[] = {0x200000020ULL, (Word)entry};
+  Word pointer = (Word)attrs;
+  memcpy(definition + 8, &pointer, 8);
+  runtime[4] = 0x1ffff;
+  group.slots[0].definition = (Word)definition;
+  group.slots[0].anchors = 1;
+  U stylesObserved[] = {0xaea37e8c, 0x3dc87852, 0x6aaf43c2};
+  U typesObserved[] = {0x3b6ac10a, 0x5b4a5d72, 0x5b753520};
+  for (int j = 0; j < 3; j++) {
+    items.clear();
+    audit.start();
+    definition[2] = typesObserved[j];
+    expectedStyle = stylesObserved[j];
+    discovered = true;
+    audit.inspectLocations();
+    assert(items.size() == 1 && audit.known[j] == 1);
+    syncItem(items[0], false);
+    assert(!active);
+    discovered = false;
+    syncItem(items[0], false);
+    assert(active && audit.named == 1 && runtime[5] == 0 && runtime[7] == 0);
+    discovered = true;
+    syncItem(items[0], false);
+    assert(!active);
+    pengvin_regs_t regs{};
+    U flags = 0;
+    regs.rbx = (Word)&flags;
+    regs.rsp = regs.rbx - 0xac;
+    regs.r14 = (Word)&group.slots[0].definition;
+    displayLocations(0, &regs);
+    assert(flags == 1 && group.slots[0].fields[2] == 0);
+    flags = 4;
+    displayLocations(0, &regs);
+    assert(flags == 4);
+    Word context[38] = {};
+    context[37] = (Word)&group.slots[0].definition;
+    Word base = (Word)context - 0x9e254c0;
+    U choices[] = {0, 0, 0, 0, 100, 200};
+    regs.r8 = (Word)context;
+    regs.rcx = (Word)choices;
+    regs.ret = base + 0x51d2a16;
+    selectLocationRule(base, &regs);
+    assert(regs.rcx == (Word)choices + 4 && group.slots[0].fields[2] == 0);
+    regs.rcx = (Word)choices;
+    group.slots[0].fields[2] = 1;
+    selectLocationRule(base, &regs);
+    assert(regs.rcx == (Word)choices);
+    group.slots[0].fields[2] = 0;
+    regs.ret++;
+    selectLocationRule(base, &regs);
+    assert(regs.rcx == (Word)choices);
+    regs.ret--;
+    definition[2] = 0;
+    selectLocationRule(base, &regs);
+    assert(regs.rcx == (Word)choices);
+    flags = 0;
+    displayLocations(0, &regs);
+    assert(flags == 0);
+    discovered = false;
+    runtime[5] = 42ULL << 32;
+    active = true;
+    syncItem(items[0], false);
+    assert(items[0].handle == 0 && active);
+    runtime[5] = 0;
+    active = false;
+  }
+
+  items.clear();
+  definition[0] = 77;
+  for (size_t j = 0; j < std::size(explorationNames); ++j) {
+    audit.start();
+    definition[2] = j < billboards ? explorationTypes[j] : 0;
+    entry[1] = j == billboards ? 0xa7e9d8ca : 0;
+    discovered = false;
+    audit.inspectLocations();
+    assert(items.empty() && audit.exploration[j].pins.size() == 1);
+    auto &pin = audit.exploration[j].pins.front();
+    assert(!gamePin(pin));
+    runtime[5] = 42ULL << 32;
+    assert(gamePin(pin));
+    audit.logExploration();
+    runtime[5] = 0;
+    pengvin_regs_t regs{};
+    U flags = 0;
+    regs.rbx = (Word)&flags;
+    regs.rsp = regs.rbx - 0xac;
+    regs.r14 = (Word)&group.slots[0].definition;
+    displayLocations(0, &regs);
+    assert(flags == 1 && group.slots[0].fields[2] == 0);
+    Word context[38] = {};
+    context[37] = regs.r14;
+    Word base = (Word)context - 0x9e254c0;
+    regs.r8 = (Word)context;
+    regs.ret = base + 0x51d2a16;
+    regs.rcx = 100;
+    selectLocationRule(base, &regs);
+    assert(regs.rcx == 104);
+    group.slots[0].fields[2] = 1;
+    selectLocationRule(base, &regs);
+    assert(regs.rcx == 104);
+    group.slots[0].fields[2] = 0;
+  }
+  audit.start();
+  assert(!trackLocation((Word)definition));
+  for (auto k : aholTypes) {
+    definition[2] = k;
+    assert(trackLocation((Word)definition));
+  }
+  assert(hash("underthebridge") == 0x25370910);
+  definition[2] = hash("store");
+  assert(!trackLocation((Word)definition));
+
+  // The actual sort hook receives a row pointer and its temporary distance.
+  U row[8] = {77};
+  pengvin_regs_t sort{};
+  sort.rbx = sort.rdx = (Word)row;
+  sort.rbp = 219;
+  group.slots[0].fields[2] = 1;
+  sortLegend(api.title_base, &sort);
+  assert(sort.rbp == 219);
+  for (auto type : {0x6bc98fe6u, 0xa197ef2bu, 0xc4efaeb9u, 0x89a2bc0bu}) {
+    definition[2] = type;
+    sort.rbp = 219;
+    group.slots[0].fields[2] = 0;
+    sortLegend(api.title_base, &sort);
+    assert(sort.rbp == 219);
+    group.slots[0].fields[2] = 1;
+    sortLegend(api.title_base, &sort);
+    assert(sort.rbp == 100219 && row[0] == 77);
+  }
+  alignas(16) U markers[2][84] = {};
+  Word pool[] = {(Word)markers, (2ULL << 32) | 0x150};
+  auto &marker = markers[1];
+  Word self = (Word)marker;
+  memcpy(marker + 20, &self, 8);
+  marker[80] = 0x112;
+  marker[60] = 0xfff9f9f9;
+  marker[61] = 0x88f9f9f9;
+  marker[62] = 0xff556677;
+  colorPin((Word)pool, 0x111, false);
+  assert(marker[60] == 0xfff9f9f9);
+  colorPin((Word)pool, 0x112, false);
+  assert(marker[60] == 0xfff7a0c6 && marker[61] == 0x88f7a0c6 &&
+         marker[62] == 0xff556677);
+  colorPin((Word)pool, 0x112, false);
+  assert(marker[70] == 1);
+  colorPin((Word)pool, 0x112, true);
+  assert(marker[60] == 0xfff9f9f9 && marker[61] == 0x88f9f9f9 &&
+         marker[70] == 2);
+
+  marker[34] = cardPin.style;
+  marker[64] = cardPin.sprite;
+  stylePin((Word)pool, 0x111, cardPin);
+  assert(marker[70] == 2);
+  stylePin((Word)pool, 0x112, cardPin);
+  assert(marker[60] == 0xff111111 && marker[62] == 0xff64d4ff &&
+         marker[63] == 0x888888 && marker[61] == 0x8864d4ff &&
+         marker[67] == 0x7f7fffff);
+  stylePin((Word)pool, 0x112, cardPin);
+  assert(marker[70] == 3);
+  pengvin_regs_t draw{};
+  draw.rsi = self;
+  draw.r12 = 0x1200;
+  draw.xmm[0][0] = 0x123456783f000000ULL;
+  marker[64] = 0xf375e1f2;
+  fullPinIcon(0, &draw);
+  assert(draw.r12 == 0x1200 && draw.xmm[0][0] == 0x123456783f000000ULL);
+  marker[64] = cardPin.sprite;
+  fullPinIcon(0, &draw);
+  assert(draw.r12 == 0x1201 && draw.xmm[0][0] == 0x123456783f800000ULL);
+  assert(photoCategory(0x1889000f) == boardCategory);
+  assert(photoCategory(0x793b3ef5) == tagCategory);
+  assert(!photoCategory(0x38dcb1b5));
+  assert(hash("photoopspuzzumpsu") == tagCategory &&
+         hash("photoopspuzzbp") == boardCategory);
+  alignas(16) Word field[] = {api.title_base + 0x63ab940, 0x154d9b47,
+                              0x400000003f800000, 0x40400000};
+  Word fields[] = {(Word)field};
+  data[12] = (Word)fields;
+  data[13] = 1;
+  Item board{0x1889000f, Unknown, {}};
+  board.photoTitle = boardTitle;
+  assert(photoVector((Word)data, board.pos));
+  field[0] = 0;
+  assert(!photoVector((Word)data, board.pos));
+  expectedStyle = 0xbc921ddd;
+  found = false;
+  active = false;
+  for (int i = 0; i < 5; ++i) {
+    syncItem(board, false);
+    assert(active);
+    syncItem(board, false, 0, false);
+    assert(!active && board.available);
+  }
+  syncItem(board, false);
+  assert(active);
+  found = true;
+  syncItem(board, false);
+  assert(!active);
+  Item tag{0x793b3ef5, Unknown, {}};
+  tag.photoTitle = tagTitle;
+  tag.waitingForAnchor = true;
+  found = false;
+  syncItem(tag, false);
+  assert(!active && !tag.attempts);
+  tag.id = 77;
+  syncItem(tag, false);
+  assert(active && !tag.waitingForAnchor);
+  syncItem(tag, true);
+  assert(!active);
+  draw.r12 = 0;
+  marker[64] = photoPin.sprite;
+  marker[67] = 0;
+  stylePin((Word)pool, 0x112, photoPin);
+  fullPinIcon(0, &draw);
+  assert(draw.r12 == 1 && marker[67] == 0x7f7fffff);
+  forgetPin(0x112);
+  draw.r12 = 0;
+  fullPinIcon(0, &draw);
+  assert(!draw.r12);
+
+  static std::unordered_map<Word, pengvin_hook_callback_fn> hooks;
+  api.hooks.stage_entry = [](uintptr_t, uintptr_t, const uint8_t *, size_t,
+                             pengvin_hook_callback_fn before,
+                             pengvin_hook_callback_fn, uintptr_t user,
+                             const uint64_t *) {
+    hooks[user] = before;
+    return true;
+  };
+  api.hooks.stage_call = [](uintptr_t, uintptr_t, uintptr_t,
+                            pengvin_hook_callback_fn before,
+                            pengvin_hook_callback_fn, uintptr_t user,
+                            const uint64_t *, bool skippable) {
+    assert(skippable == (user != 0));
+    hooks[user] = before;
+    return true;
+  };
+  stageCardMenu();
+  assert(hooks.size() == 12);
+  Word roots[10][5]{}, sections[3][5]{}, collectors[2][5]{};
+  Word layout[15] = {0xa0000000aULL, (Word)roots};
+  pengvin_regs_t regs{};
+  regs.rdx = (Word)layout;
+  hooks.at(0)(0, &regs);
+  assert(regs.rdx == (Word)layout);
+  roots[8][0] = explorationRoot;
+  roots[8][1] = 0x300000003ULL;
+  roots[8][2] = (Word)sections;
+  sections[1][0] = 0x3f405da7;
+  sections[1][1] = 0x200000002ULL;
+  sections[1][2] = (Word)collectors;
+  hooks.at(0)(0, &regs);
+  assert(regs.rdx != (Word)layout && sections[1][1] == 0x200000002ULL);
+  Word branch = readAt<Word>(readAt<Word>(regs.rdx + 8) + 8 * 40 + 16);
+  Word cardsNode = readAt<Word>(branch + 40 + 16) + 80;
+  assert(readAt<U>(cardsNode) == cardsTitle &&
+         readAt<U>(cardsNode + 12) == setTitles.size());
+  for (size_t i = 0; i < setTitles.size(); ++i) {
+    regs.r9 = readAt<U>(readAt<Word>(cardsNode + 16) + i * 40);
+    hooks.at(0x2b121f1)(0, &regs);
+    assert(readAt<U>(regs.rdx + 16) == setTitles[i] &&
+           readAt<U>(regs.rdx + 32) == cardPin.sprite);
+  }
+  assert(showCard({explorationRoot}, setTitles[2]));
+  assert(showCard({explorationRoot, cardsTitle, setTitles[2]}, setTitles[2]));
+  assert(!showCard({explorationRoot, cardsTitle, setTitles[1]}, setTitles[2]));
+  assert(!showCard({explorationRoot, 123, 456}, setTitles[2]));
+  assert(!showCard({explorationRoot, 0x7ad702e4}, setTitles[2]));
+  assert(!showCard({explorationRoot, 0x698a24f5}, setTitles[2]));
+  Word managerAddr = (Word)pool;
+  api.title_base = Word(&managerAddr) - 0x7bc6828;
+  regs.rdi = self;
+  regs.rsi = Word(&setTitles[2]);
+  marker[64] = cardPin.sprite;
+  marker[60] = 0xff64d4ff;
+  marker[67] = 0;
+  hooks.at(0x2b1be5c)(0, &regs);
+  assert(marker[60] == 0xff111111 && marker[61] == 0x8864d4ff && !marker[67]);
+  items.clear();
+  items.push_back({123, Card, xyz, 0, 0, 123});
+  items.back().setTitle = setTitles[2];
+  syncItem(items.back(), false, 0, false);
+  assert(!active && items.back().available);
+  refreshCardRows();
+  regs.rcx = setTitles[2];
+  hooks.at(0x2b15ad4)(0x2b15ad4, &regs);
+  assert(regs.rax == 1 && readAt<U>(regs.rsi + 16) == setTitles[2] &&
+         readAt<U>(readAt<Word>(regs.rsi + 32)) == 123);
+  hooks.at(0x2b16307)(0x2b16307, &regs);
+  hooks.at(0x2b16422)(0x2b16422, &regs);
+  assert(regs.rax == regs.rsi && regs.rdx == regs.rsi);
+  regs.rcx = regs.rdi = 123;
+  hooks.at(0x2b1ad47)(0x2b1ad47, &regs);
+  assert(regs.r8 == 1 &&
+         readAt<U>(readAt<Word>(regs.rax + 32)) == setTitles[2]);
+  hooks.at(0x2b1bef2)(0x2b1bef2, &regs);
+  assert(regs.r9 == 1 && regs.r8 == regs.rax);
+  hooks.at(0x3e94a68)(0, &regs);
+  assert(readAt<U>(regs.rax + 4) == 123 &&
+         readAt<U>(regs.rax + 8) == cardPin.sprite);
+  Position target{};
+  regs.rcx = Word(&target);
+  regs.rdx = 123;
+  hooks.at(0x3cd2450)(0, &regs);
+  assert(regs.rax == regs.rcx && target.x == 1 && target.y == 2 &&
+         target.z == 3);
+  regs.rax = 0;
+  hooks.at(0x2b1bd55)(0, &regs);
+  assert(!regs.rax);
+  items.back().handle = 42;
+  active = true;
+  refreshCardRows();
+  hooks.at(0x2b1bd55)(0, &regs);
+  assert(regs.rdx == 1 && readAt<U>(regs.rax + 20) == 42);
+  found = true;
+  syncItem(items.back(), false);
+  refreshCardRows();
+  regs.rsi = 0;
+  hooks.at(0x2b15ad4)(0x2b15ad4, &regs);
+  assert(!regs.rsi);
+  regs.rcx = 123;
+  hooks.at(0x3e94a68)(0, &regs);
+  assert(!regs.rax);
+  hooks.at(0x2b1bd55)(0, &regs);
+  assert(!regs.rax);
+}
