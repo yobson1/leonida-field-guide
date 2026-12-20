@@ -49,7 +49,7 @@ tail -f ~/.local/share/PengVIn/mods/.pengvin/logs/leonida-field-guide.log
 ```
 
 If the log says `restart to resume`, restart the game and load a save.
-The scanner repeats the regional pass and resumes the map pass from
+The scanner skips the regional pass when it can resume the map pass from
 `card-scan.resume` in the mod data directory. Keep all scan logs for the
 coordinates. The checkpoint stores IDs and progress and clears on completion.
 
