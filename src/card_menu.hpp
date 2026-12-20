@@ -10,6 +10,8 @@ constexpr std::array<U, std::size(cardSets)> setTitles = {
     0x0253fd21, 0xe4e490f6, 0xf72c9ac4, 0xa20ea6bc, 0x2d61a96f, 0x0ace3cde};
 using LegendPath = std::array<U, 3>;
 constexpr bool showCard(LegendPath path, U set) {
+  if (path == LegendPath{})
+    return true;
   if (path[0] != explorationRoot)
     return false;
   if (path[1] == cardsTitle)
@@ -17,6 +19,7 @@ constexpr bool showCard(LegendPath path, U set) {
   return !path[1] && !path[2];
 }
 void stageCardMenu();
+void syncCard(Item &card, Word pool, LegendPath path);
 void refreshLegendIcons(Word pool);
 void refreshCardRows();
 void logCardMenu();

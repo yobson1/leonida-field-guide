@@ -1,12 +1,15 @@
 #pragma once
 #include "collectibles.hpp"
+#include <optional>
 
 namespace guide {
 constexpr U explorationRoot = 0x71f42966;
+constexpr U explorationCardFilter = 0xbc921ddd;
 struct PinStyle {
   U style, sprite = 0, modifier = 0;
   bool fullSize = false;
   std::array<U, 4> palette{};
+  std::optional<U> filter{};
 };
 constexpr PinStyle cardPin{0x50a12a3a,
                            hash("blip_collectible_card"),

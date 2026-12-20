@@ -77,7 +77,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
     previous = path;
     for (auto &item : items)
       if (item.kind == Card)
-        syncItem(item, false, pool, showCard(path, item.setTitle));
+        syncCard(item, pool, path);
     refreshCardRows();
     refreshLegendIcons(pool);
   }

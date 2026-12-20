@@ -413,7 +413,7 @@ int main() {
     return true;
   };
   stageCardMenu();
-  assert(hooks.size() == 13);
+  assert(hooks.size() == 12);
   Word roots[10][5]{}, sections[3][5]{}, collectors[2][5]{};
   Word layout[15] = {0xa0000000aULL, (Word)roots};
   pengvin_regs_t regs{};
@@ -486,8 +486,7 @@ int main() {
   assert(regs.rax == regs.rcx && target.x == 1 && target.y == 2 &&
          target.z == 3);
   regs.rax = 0;
-  hooks.at(0x2b1bd55)(0, &regs);
-  assert(!regs.rax);
+
   U selectedLabel = 123;
   pengvin_regs_t lookup{};
   lookup.rcx = Word(&selectedLabel);
@@ -498,8 +497,41 @@ int main() {
   items.back().handle = 42;
   active = true;
   refreshCardRows();
-  hooks.at(0x2b1bd55)(0, &regs);
-  assert(regs.rdx == 1 && readAt<U>(regs.rax + 20) == 42);
+  // A separate legend handle must survive the game's delayed palette reset.
+  marker[80] = 0x113;
+  regs.rdi = self;
+  regs.rsi = Word(&selectedLabel);
+  hooks.at(0x2b1be5c)(0, &regs);
+  marker[60] = 0xff64d4ff;
+  refreshLegendIcons((Word)pool);
+  assert(marker[60] == 0xff111111 && marker[61] == 0x8864d4ff);
+  assert(showCard({}, setTitles[2]));
+  auto &card = items.back();
+  auto &world = markers[0];
+  Word worldSelf = Word(world);
+  memcpy(world + 20, &worldSelf, 8);
+  world[80] = 42;
+  world[34] = cardPin.style;
+  world[64] = cardPin.sprite;
+  U styles[] = {cardPin.style, cardPin.modifier, 0xb9dc88a0};
+  Word list = Word(styles);
+  world[17] = 3;
+  memcpy(world + 18, &list, 8);
+  for (auto path :
+       {LegendPath{}, LegendPath{explorationRoot, cardsTitle, setTitles[1]},
+        LegendPath{explorationRoot}, LegendPath{123},
+        LegendPath{explorationRoot, cardsTitle, card.setTitle}, LegendPath{}}) {
+    syncCard(card, Word(pool), path);
+    assert(card.handle == 42 && active);
+    assert(styles[0] ==
+           (showCard(path, card.setTitle) ? explorationCardFilter : 0));
+    assert(styles[1] == cardPin.modifier && styles[2] == 0xb9dc88a0);
+    assert(world[34] == cardLegendIcon.style && world[60] == 0x111111);
+  }
+  world[80] = 43;
+  syncCard(card, Word(pool), {123});
+  assert(styles[0] == explorationCardFilter);
+  refreshCardRows();
   resolve(0, &lookup);
   assert(lookup.rax == 42);
   selectedLabel = 456;
@@ -507,7 +539,8 @@ int main() {
   assert(!lookup.rax);
   selectedLabel = 123;
   found = true;
-  syncItem(items.back(), false);
+  syncCard(items.back(), 0, {123});
+  assert(!active && !items.back().handle);
   refreshCardRows();
   regs.rsi = 0;
   hooks.at(0x2b15ad4)(0x2b15ad4, &regs);
@@ -516,8 +549,6 @@ int main() {
   assert(!lookup.rax);
   regs.rcx = 123;
   hooks.at(0x3e94a68)(0, &regs);
-  assert(!regs.rax);
-  hooks.at(0x2b1bd55)(0, &regs);
   assert(!regs.rax);
 
   // The cursor must follow the selected row even within a single set.

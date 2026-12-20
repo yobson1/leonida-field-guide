@@ -135,10 +135,23 @@ void stylePin(Word manager, U handle, const PinStyle &style) {
   if (style.palette != std::array<U, 4>{})
     for (size_t i = 0; i < desired.size(); ++i)
       desired[i] = (colors[i] & 0xff000000) | style.palette[i];
-  // Squared display range used by the game's always-visible markers.
+  // +0x88 determines artwork. Only the first style in the per-pin list
+  // selects its category. Never replace waypoint or other modifiers.
+  bool changedFilter = false;
+  if (style.filter && readAt<U>(pin + 0x44)) {
+    Word list = readAt<Word>(pin + 0x48);
+    U current = readAt<U>(list);
+    if (list && current != *style.filter &&
+        (current == style.style || current == explorationCardFilter ||
+         current == 0) &&
+        readAt<U>(pin + 0x140) == handle && readAt<Word>(pin + 0x48) == list)
+      changedFilter = host->memory.write(
+          list, reinterpret_cast<const uint8_t *>(&*style.filter), sizeof(U));
+  }
   constexpr float range = std::numeric_limits<float>::max();
   bool changeRange = style.fullSize && readAt<float>(pin + 0x10c) != range;
-  if ((colors == desired && !changeRange) || readAt<U>(pin + 0x140) != handle)
+  if ((colors == desired && !changeRange && !changedFilter) ||
+      readAt<U>(pin + 0x140) != handle)
     return;
   if (colors != desired)
     host->memory.write(pin + 0xf0, (const uint8_t *)desired.data(),

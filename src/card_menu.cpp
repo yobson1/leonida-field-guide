@@ -87,19 +87,12 @@ struct alignas(16) RowGroup {
 };
 static_assert(sizeof(RowGroup) == 0x190 && sizeof(Row) == 32);
 // A native legend row has two more indices besides the set -> row list.
-// The navigation index maps its ID back to its parent, and the icon index
-// maps it to the live blip. Never insert mod pointers in game-owned tables.
-struct alignas(16) IconGroup {
-  uint8_t control[16];
-  struct {
-    U key, handle;
-  } slots[16];
-};
-static_assert(sizeof(IconGroup) == 0x90);
+// Navigation maps the row to its parent. Let the game create and cache its
+// own legend icon via cardConfig. Only locationBlip returns the world pin.
 struct Detail {
   Config config{};
   RowGroup parents{};
-  std::atomic<U> handle{};
+  std::atomic<U> handle{}, legendHandle{};
 };
 struct List {
   RowGroup group{};
@@ -110,7 +103,7 @@ struct List {
 // lists and retain previous versions for the menu's lifetime.
 std::atomic<List *> published[setTitles.size()]{};
 std::vector<std::unique_ptr<List>> storage;
-std::atomic<U> icons{}, parents{}, names{}, coords{}, legendTints{};
+std::atomic<U> parents{}, names{}, coords{}, legendTints{};
 Detail *detail(U label) {
   if (!label)
     return nullptr;
@@ -137,32 +130,18 @@ void parentLookup(uintptr_t site, pengvin_regs_t *r) {
   }
   ++parents;
 }
-void iconLookup(uintptr_t, pengvin_regs_t *r) {
-  auto d = detail(r->rdi);
-  if (!d)
-    return;
-  U handle = d->handle.load();
-  if (!handle)
-    return;
-  // This lookup consumes the bucket immediately and returns only the handle.
-  thread_local IconGroup group{};
-  std::ranges::fill(group.control, 0x80);
-  group.control[0] = r->rdi & 127;
-  group.slots[0] = {U(r->rdi), handle};
-  r->rax = Word(&group);
-  r->rdx = 1;
-  ++icons;
-}
 std::array<std::atomic<U>, setTitles.size() + 1> legendHandles{};
 void legendIcon(uintptr_t, pengvin_regs_t *r) {
   U key = readAt<U>(r->rsi);
   auto it = std::ranges::find(setTitles, key);
-  if (key != cardsTitle && it == setTitles.end() && !detail(key))
-    return;
   U handle = readAt<U>(r->rdi + 0x140);
   if (key == cardsTitle || it != setTitles.end())
     legendHandles[key == cardsTitle ? 0 : 1 + (it - setTitles.begin())].store(
         handle);
+  else if (auto d = detail(key))
+    d->legendHandle.store(handle);
+  else
+    return;
   stylePin(readAt<Word>(host->title_base + 0x7bc6828), handle, cardLegendIcon);
   ++legendTints;
 }
@@ -233,12 +212,26 @@ void rowLookup(uintptr_t site, pengvin_regs_t *r) {
   ++queries;
 }
 } // namespace
+void syncCard(Item &card, Word pool, LegendPath path) {
+  // Keep the handle alive across filters so a waypoint stays attached.
+  syncItem(card, false);
+  if (!card.handle || !pool)
+    return;
+  auto style = cardPin;
+  style.filter = showCard(path, card.setTitle) ? explorationCardFilter : 0;
+  stylePin(pool, card.handle, style);
+}
 // The game reapplies its default palette after constructing legend blips.
 // Refresh only the saved generation-tagged handles, never ordinary map pins.
 void refreshLegendIcons(Word pool) {
   for (auto &entry : legendHandles)
     if (auto h = entry.load())
       stylePin(pool, h, cardLegendIcon);
+  for (auto &entry : published)
+    if (auto list = entry.load())
+      for (size_t i = 0; i < list->original.size(); ++i)
+        if (auto h = list->details[i].legendHandle.load())
+          stylePin(pool, h, cardLegendIcon);
 }
 void refreshCardRows() {
   std::array<std::vector<Row>, setTitles.size()> rows;
@@ -294,9 +287,8 @@ void refreshCardRows() {
 void logCardMenu() {
   report("card location blips resolved=%u pending=%u", cardBlips.load(),
          pendingBlips.load());
-  report("card links parents=%u icons=%u names=%u coords=%u legend styles=%u",
-         parents.load(), icons.load(), names.load(), coords.load(),
-         legendTints.load());
+  report("card links parents=%u names=%u coords=%u legend styles=%u",
+         parents.load(), names.load(), coords.load(), legendTints.load());
   report("card menu builds=%u definitions=%u row lookups=%u", builds.load(),
          definitions.load(), queries.load());
 }
@@ -342,18 +334,15 @@ void stageCardMenu() {
     bool blip = callHook(0x3ce31fe, 0x2f6a610, locationBlip);
     report("card location blip hook=%d", blip);
     bool tint = hook(0x2b1be5c, {0x8b, 0xaf, 0x40, 1, 0, 0}, legendIcon);
-    bool icon =
-        hook(0x2b1bd55, {0x89, 0xf9, 0xff, 0xca, 0x41, 0x80, 0xe0, 0x7f},
-             iconLookup);
     bool path = hook(0x2b1ad47, {0x89, 0xfa, 0x41, 0xff, 0xc8}, parentLookup);
     bool reverse =
         hook(0x2b1bef2, {0x89, 0xc8, 0x41, 0xff, 0xc9}, parentLookup);
     bool fallbackIcon = callHook(0x2b1bdff, 0x2b14cf0, cardConfig);
     bool title = callHook(0x3e94a68, 0x2b14cf0, cardConfig);
     bool pos = callHook(0x3cd2450, 0x3ce1e70, cardCoords);
-    report("card hooks tint=%d icon=%d fallback=%d path=%d reverse=%d title=%d "
+    report("card hooks tint=%d fallback=%d path=%d reverse=%d title=%d "
            "pos=%d",
-           tint, icon, fallbackIcon, path, reverse, title, pos);
+           tint, fallbackIcon, path, reverse, title, pos);
   }
   logLine(ready ? "Card legend staged" : "Card legend unavailable");
 }
