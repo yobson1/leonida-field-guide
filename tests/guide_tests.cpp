@@ -175,7 +175,10 @@ int main() {
       assert(std::isfinite(pos.x) && std::isfinite(pos.y) &&
              std::isfinite(pos.z));
     }
-  assert(known == 459 && !cardPosition(0, pos));
+  assert(known == 460 && !cardPosition(0, pos));
+  assert(cardPosition(0xdc287a59, pos) && fabs(pos.x + 4575.364746f) < 0.001f &&
+         fabs(pos.y + 3234.440430f) < 0.001f &&
+         fabs(pos.z - 8.724016f) < 0.001f);
   assert(cardPosition(0x2ea8a406, pos) && fabs(pos.z - 38.636f) < 0.001f);
   assert(cardPosition(0xdacfae14, pos) && fabs(pos.x + 4269.187f) < 0.01f);
   assert(cardPosition(0x5140ad28, pos) && fabs(pos.y + 1417.975f) < 0.01f);
