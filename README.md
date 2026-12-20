@@ -7,7 +7,7 @@ and works offline.
 - Find stunt jumps, knife flights, base jumps and WAiNK locations. Incomplete
   entries appear first in purple, followed by completed entries in white.
 - Browse uncollected cards by set. Gold pins disappear when you pick up a card.
-  Includes 411 of 480 card locations across all 18 sets.
+  Includes 459 of 480 card locations across all 18 sets.
 
 **Compatibility** — Linux x86-64, PengVIn, game build `game_scarlett_master 1.0.2.1`.
 
@@ -18,7 +18,7 @@ assumes a sibling PengVIn checkout. Override it at configure time with
 `-DSDK=/path/to/PengVIn/crates/pengvin-mod/include`.
 
 ```sh
-cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DGUIDE_SCAN_CARDS=OFF
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
@@ -29,3 +29,35 @@ ctest --test-dir build --output-on-failure
 2. Create `~/.local/share/PengVIn/mods/leonida-field-guide/` if it doesn't exist.
 3. Copy `libleonida_field_guide.so` and `mod.toml` from `dist/` into that folder.
 4. Enable **Leonida Field Guide** in the PengVIn launcher and start the game.
+
+## Card scan mode
+
+For diagnostics, build with the optional scanner enabled.
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DGUIDE_SCAN_CARDS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Install the files from `dist/` as above, load a save and stay in gameplay
+until the log shows `interior complete`. Scanning can take several minutes
+and cause stuttering. Follow the scan on Linux with
+
+```sh
+tail -f ~/.local/share/PengVIn/mods/.pengvin/logs/leonida-field-guide.log
+```
+
+If the log says `restart to resume`, restart the game and load a save.
+The scanner repeats the regional pass and resumes the map pass from
+`card-scan.resume` in the mod data directory. Keep all scan logs for the
+coordinates. The checkpoint stores IDs and progress and clears on completion.
+
+The final `metadata complete` line reports unique card IDs found across
+all passes, including collected cards. The scanner logs coordinates for
+review. Map pins use the positions compiled into the mod and your save’s
+collection status.
+
+CMake remembers this option. To return to normal play, run the **Build and
+test** commands with `-DGUIDE_SCAN_CARDS=OFF` and reinstall the files from
+`dist/`.

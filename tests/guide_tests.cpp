@@ -8,6 +8,12 @@
 using namespace guide;
 #include <cassert>
 static void testInterior() {
+  auto shelf = shelfWorld({-4233.384766f, -102.516556f, 37.913841f, 0},
+                          {0, 0, 0, 1}, {-0.040527f, 0.096855f, 0.722183f, 0});
+  assert(shelf && fabs(shelf->x + 4233.425293f) < 0.001 &&
+         fabs(shelf->y + 102.419701f) < 0.001 &&
+         fabs(shelf->z - 38.636024f) < 0.001);
+  assert(!shelfWorld({}, {}, {}));
   Word room[74]{}, object[46]{}, group[8]{}, placement[20]{};
   Word link = (Word)group, key = 123;
   U index = 3, instance = 1;

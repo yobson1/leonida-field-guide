@@ -3,6 +3,8 @@
 #include <optional>
 
 namespace guide {
+std::optional<Position> shelfWorld(Position origin, Position rotation,
+                                   Position local);
 struct Block {
   U type, bytes;
   Word data;

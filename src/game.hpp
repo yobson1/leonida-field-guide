@@ -17,6 +17,7 @@ using U = uint32_t;
 using Word = uint64_t;
 extern const pengvin_host_api_t *host;
 #ifdef GUIDE_SCAN_CARDS
+void stageShelfScan();
 void probeMetadata(bool ready);
 #else
 inline void probeMetadata(bool) {}

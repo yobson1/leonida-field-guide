@@ -3,6 +3,9 @@
 #include "interior.hpp"
 #include "registry.hpp"
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
 
 namespace guide {
 namespace {
@@ -33,16 +36,66 @@ struct Pending {
   Word slot = 0;
 };
 struct Survey {
-  std::array<Pending, 4> pending{};
+  std::array<Pending, 24> pending{};
   std::unordered_map<U, Position> positions;
   Word pool = 0;
   std::vector<U> maps;
-  bool mapPhase = false;
+  bool mapPhase = false, retrying = false;
+  std::vector<U> retrySlots;
+  U stateTwo = 0, shelfStart = 0, stalls = 0;
   U pages = 0, unresolved = 0;
   U first = 0, next = 0, end = 0, completed = 0, failed = 0, duplicates = 0;
   bool started = false, done = false;
 } survey;
 
+// Streaming workers copy pickup groups before the source page is discarded.
+// Keep copies only. The script thread owns the survey and does all logging.
+struct ShelfHit {
+  U id;
+  Word parent;
+  Position pos;
+};
+std::mutex hitLock;
+std::vector<ShelfHit> hits;
+std::atomic<U> groupsSeen{};
+bool shelfHook = false;
+void copyGroup(uintptr_t base, pengvin_regs_t *regs) {
+  Word parent = regs->r15;
+  if (readAt<Word>(parent) != base + 0x655c560 ||
+      readAt<Word>(regs->rdx) != base + 0x655c4f0)
+    return;
+  auto count = readAt<U>(regs->rdx + 44);
+  auto data = readAt<Word>(regs->rdx + 48);
+  if (!data || count > 1024)
+    return;
+  ++groupsSeen;
+  for (U i = 0; i < count; ++i) {
+    auto record = readAt<Placement>(data + i * sizeof(Placement));
+    auto key =
+        std::ranges::lower_bound(cardKeys, record.pickup, {}, &CardKey::pickup);
+    if (key == std::end(cardKeys) || key->pickup != record.pickup)
+      continue;
+    auto pos = shelfWorld(readAt<Position>(parent + 56),
+                          readAt<Position>(parent + 16), record.pos);
+    if (!pos)
+      continue;
+    auto id = readAt<Word>(parent + 8);
+    std::lock_guard guard(hitLock);
+    hits.push_back({key->id, id, *pos});
+  }
+}
+void drainHits() {
+  std::vector<ShelfHit> pending;
+  {
+    std::lock_guard guard(hitLock);
+    pending.swap(hits);
+  }
+  for (auto [id, parent, pos] : pending) {
+    bool added = survey.positions.emplace(id, pos).second;
+    report("shelf parent=%016lx item=%08x xyz=%.6f %.6f %.6f duplicate=%d",
+           parent, id, pos.x, pos.y, pos.z, !added);
+  }
+}
 bool inspect(Word resource, U name) {
   Word page = readAt<Word>(resource + (survey.mapPhase ? 56 : 16));
   if (!page || readAt<U>(page + 16) != 0x50524430)
@@ -81,6 +134,11 @@ bool inspect(Word resource, U name) {
               interior.world(block.data + offset + k * sizeof(Placement), pos);
           if (!world) {
             ++survey.unresolved;
+            report("interior layout slot=%u entities=%u rooms=%u groups=%u "
+                   "objects=%u matrices=%u",
+                   name, interior.entities, interior.rooms.bytes,
+                   interior.groups.bytes, interior.objects.bytes,
+                   interior.matrices.bytes);
             report("interior unresolved slot=%u item=%08x local=%.3f %.3f %.3f",
                    name, key->id, pos.x, pos.y, pos.z);
             continue;
@@ -103,6 +161,57 @@ bool inspect(Word resource, U name) {
   }
   return true;
 }
+std::filesystem::path checkpoint() {
+  return std::filesystem::path(std::string((const char *)host->data_dir.data,
+                                           host->data_dir.len)) /
+         "card-scan.resume";
+}
+void saveProgress() {
+  if (!host->data_dir.len)
+    return;
+  auto path = checkpoint();
+  auto temp = path.string() + ".tmp";
+  std::ofstream out(temp);
+  out << survey.end << ' ' << survey.next << ' ' << survey.maps[survey.next]
+      << ' ' << survey.retrySlots.size() << ' ' << survey.positions.size()
+      << '\n';
+  for (auto slot : survey.retrySlots)
+    out << slot << '\n';
+  for (auto &entry : survey.positions)
+    out << entry.first << '\n';
+  out.close();
+  std::error_code ec;
+  if (out)
+    std::filesystem::rename(temp, path, ec);
+  if (!out || ec)
+    logLine("metadata checkpoint write failed");
+  else
+    report("metadata saved at %u, restart to resume", survey.next);
+}
+void resumeProgress() {
+  if (!host->data_dir.len)
+    return;
+  std::ifstream in(checkpoint());
+  U end, next, slot, retries, count;
+  if (!(in >> end >> next >> slot >> retries >> count) || end != survey.end ||
+      next >= end || survey.maps[next] != slot || retries > next || count > 480)
+    return;
+  std::vector<U> retry(retries), ids(count);
+  for (auto &i : retry)
+    if (!(in >> i) || !std::ranges::contains(survey.maps, i))
+      return;
+  for (auto &id : ids)
+    if (!(in >> id) || !std::ranges::contains(cardKeys, id, &CardKey::id))
+      return;
+  // Only membership is needed for duplicate accounting. Coordinates stay in the
+  // log.
+  for (auto id : ids)
+    survey.positions.try_emplace(id);
+  survey.retrySlots = std::move(retry);
+  survey.completed = survey.next = next;
+  report("metadata resumed at %u remaining=%u retries=%u unique=%zu", next,
+         end - next, retries, survey.positions.size());
+}
 bool startMaps(Word base) {
   Word store = readAt<Word>(base + 0x764aa10 + 73 * 8);
   if (store != base + 0xa024230 || readAt<U>(store + 48) != 73 ||
@@ -115,17 +224,29 @@ bool startMaps(Word base) {
           0x850a5320b50e2d5ULL)
     return false;
   std::array<MapSlot, 256> batch;
+  std::vector<U> shelves;
+  const bool scanShelves =
+      shelfHook && readAt<MapSlot>(pool + 29756 * sizeof(MapSlot)).name ==
+                       0x1c3ae56f5caf2d25ULL;
   for (U i = 0; i < count; i += batch.size()) {
     U n = std::min<U>(batch.size(), count - i);
     if (!host->memory.read(pool + i * sizeof(MapSlot),
                            reinterpret_cast<uint8_t *>(batch.data()),
                            n * sizeof(MapSlot)))
       return false;
-    for (U j = 0; j < n; ++j)
-      if ((batch[j].kind & 8) && (batch[j].state & 0x8000000) && batch[j].name)
+    for (U j = 0; j < n; ++j) {
+      const auto &slot = batch[j];
+      if (!slot.name)
+        continue;
+      if ((slot.kind & 8) && (slot.state & 0x8000000))
         survey.maps.push_back(i + j);
+      else if (scanShelves && slot.kind == 1)
+        shelves.push_back(i + j);
+    }
   }
-  if (survey.maps.empty() || survey.maps.size() > 3000)
+  survey.shelfStart = survey.maps.size();
+  survey.maps.append_range(shelves);
+  if (survey.maps.empty() || survey.maps.size() > 18000)
     return false;
   survey.mapPhase = true;
   survey.pool = pool;
@@ -133,6 +254,7 @@ bool startMaps(Word base) {
   survey.completed = survey.failed = survey.next = 0;
   survey.end = survey.maps.size();
   report("interior survey candidates=%u", survey.end);
+  resumeProgress();
   return true;
 }
 void start(Word base) {
@@ -169,19 +291,67 @@ void start(Word base) {
   report("metadata survey regions=%u", count - survey.next);
 }
 } // namespace
+void stageShelfScan() {
+  constexpr std::array<uint8_t, 9> prefix = {0xc5, 0xfa, 0x10, 0x42, 0x20,
+                                             0x48, 0x83, 0xc2, 0x28};
+  auto addr = host->title_base + 0x43a8b0;
+  shelfHook = host->hooks.stage_entry &&
+              readAt<std::array<uint8_t, 9>>(addr) == prefix &&
+              host->hooks.stage_entry(host->hooks.ctx, addr, prefix.data(),
+                                      prefix.size(), copyGroup, nullptr,
+                                      host->title_base, nullptr);
+  logLine(shelfHook ? "shelf scanner staged" : "shelf scanner unavailable");
+}
 void probeMetadata(bool ready) {
+  drainHits();
   auto base = host->title_base;
   if (!survey.started && ready)
     start(base);
   if (!survey.pool || survey.done)
     return;
+  // The title traps at RVA 0x20a995e when this pool runs out. Keep
+  // releasing pending references even when intake is paused.
+  U limit = survey.pending.size();
+  if (survey.mapPhase) {
+    auto pool = readAt<Word>(base + 0x999b400);
+    U capacity = pool ? readAt<U>(pool + 12) : 0;
+    U used = pool ? readAt<U>(pool + 16) : 0;
+    if (survey.retrying || survey.next >= survey.shelfStart)
+      limit = survey.retrying ? 4 : 8;
+    if (survey.next >= 16500)
+      limit = 1;
+    if (capacity && used <= capacity) {
+      auto free = capacity - used;
+      if (free <= capacity / 4) {
+        limit = 0;
+        if (survey.stalls++ % 300 == 0)
+          report("metadata paused pool=%u/%u", used, capacity);
+      } else if (free <= capacity / 2)
+        limit = 1;
+    }
+    if (survey.completed == 0 && survey.next == 0 && limit)
+      report("metadata pool=%u/%u limit=%u", used, capacity, limit);
+  }
+  U pending = std::ranges::count_if(
+      survey.pending, [](const Pending &p) { return p.ref != empty; });
   for (auto &p : survey.pending) {
     if (p.ref != empty) {
       bool loaded =
           ready && reinterpret_cast<Loaded>(base + 0x4e51f40)(p.index);
       auto slot = readAt<Slot>(p.slot);
+      bool shelf = survey.mapPhase && readAt<U>(p.slot + 40) == 1;
+      const auto shelfState =
+          shelf ? readAt<uint8_t>(slot.resource ? slot.resource + 48 : 0) : 0;
+      // Shelf coordinates come from the copy hook. Some populated slots
+      // retain state 2 for the entire timeout even after streaming completes.
+      // The low 16 bits of the streaming slot are stored at +20.
+      bool populated = shelf && loaded && shelfState == 2 && p.ticks >= 4 &&
+                       readAt<Word>(slot.resource + 8) &&
+                       readAt<uint16_t>(slot.resource + 20) == uint16_t(p.name);
       bool inspected = loaded && (survey.mapPhase || slot.name == p.name) &&
-                       slot.resource && inspect(slot.resource, p.name);
+                       slot.resource &&
+                       (shelf ? shelfState == 1 || populated
+                              : inspect(slot.resource, p.name));
       if (!inspected && ready && ++p.ticks < 120)
         continue;
       reinterpret_cast<Release>(base + 0x4fefc30)(&p.ref);
@@ -190,15 +360,27 @@ void probeMetadata(bool ready) {
         survey.next = survey.end;
         continue;
       }
-      if (!inspected)
+      --pending;
+      if (populated)
+        ++survey.stateTwo;
+      if (!inspected) {
+        if (survey.mapPhase && !survey.retrying)
+          survey.retrySlots.push_back(p.name);
         ++survey.failed;
+        if (ready && (survey.failed <= 20 || survey.failed % 100 == 0))
+          report("metadata timeout slot=%u index=%u loaded=%d resource=%d "
+                 "shelf=%d state=%02x ticks=%u",
+                 p.name, p.index, loaded, slot.resource != 0, shelf,
+                 unsigned(shelfState), p.ticks);
+      }
+
       ++survey.completed;
       if (survey.completed % 50 == 0)
         report("metadata progress=%u unique=%zu duplicates=%u failed=%u",
                survey.completed, survey.positions.size(), survey.duplicates,
                survey.failed);
     }
-    if (!ready || survey.next == survey.end)
+    if (!ready || pending >= limit || survey.next == survey.end)
       continue;
     U i = survey.next++;
     if (survey.mapPhase)
@@ -211,18 +393,46 @@ void probeMetadata(bool ready) {
       continue;
     }
     reinterpret_cast<Request>(base + 0x4fefc40)(&p.ref, p.index, 0x10);
-    if (p.ref == empty)
+    if (p.ref != empty)
+      ++pending;
+    else {
+      if (survey.mapPhase && !survey.retrying)
+        survey.retrySlots.push_back(p.name);
       ++survey.failed;
+      if (survey.failed <= 20 || survey.failed % 100 == 0)
+        report("metadata request rejected slot=%u index=%u", p.name, p.index);
+    }
   }
+  if (limit)
+    survey.stalls = 0;
+  if (survey.stalls == 300 && !pending && !survey.retrying &&
+      survey.next < survey.end)
+    saveProgress();
   if (survey.next == survey.end &&
       std::ranges::all_of(survey.pending,
                           [](auto &p) { return p.ref == empty; })) {
 
+    drainHits();
+    if (survey.mapPhase && !survey.retrying && !survey.retrySlots.empty()) {
+      survey.retrying = true;
+      survey.maps.swap(survey.retrySlots);
+      survey.failed = 0;
+      survey.next = 0;
+      survey.end = survey.maps.size();
+      report("metadata retry slots=%u concurrency=4", survey.end);
+      return;
+    }
+    report("shelf groups=%u populated_state_2=%u", groupsSeen.load(),
+           survey.stateTwo);
     report("metadata complete unique=%zu duplicates=%u failed=%u",
            survey.positions.size(), survey.duplicates, survey.failed);
     if (survey.mapPhase)
       report("interior complete blocks=%u unresolved=%u", survey.pages,
              survey.unresolved);
+    if (survey.mapPhase && host->data_dir.len && ready) {
+      std::error_code ec;
+      std::filesystem::remove(checkpoint(), ec);
+    }
     survey.done = survey.mapPhase || !ready || !startMaps(base);
   }
 }

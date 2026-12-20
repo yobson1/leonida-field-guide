@@ -85,3 +85,24 @@ std::optional<Position> Interior::world(Word placement, Position local) const {
   return {};
 }
 } // namespace guide
+
+namespace guide {
+// Entity rotations are stored as inverse unit quaternions.
+std::optional<Position> shelfWorld(Position o, Position q, Position p) {
+  float norm = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+  if (!(fabs(norm - 1) < 0.001f))
+    return {};
+  auto cross = [&](Position v) {
+    return Position{q.y * v.z - q.z * v.y, q.z * v.x - q.x * v.z,
+                    q.x * v.y - q.y * v.x, 0};
+  };
+  auto t = cross(p), u = cross(t);
+  Position out{o.x + p.x + 2 * (u.x - q.w * t.x),
+               o.y + p.y + 2 * (u.y - q.w * t.y),
+               o.z + p.z + 2 * (u.z - q.w * t.z), 0};
+  if (!(fabs(out.x) < 50000 && fabs(out.y) < 50000 && fabs(out.z) < 5000 &&
+        fabs(out.x) + fabs(out.y) > 1))
+    return {};
+  return out;
+}
+} // namespace guide

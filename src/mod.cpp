@@ -164,6 +164,9 @@ pengvin_mod_entry(const pengvin_host_api_t *api, pengvin_mod_callbacks_t *cb) {
                              fullPinIcon, nullptr, 0, nullptr);
   logLine(zoom ? "Pin zoom hook staged" : "Pin zoom hook unavailable");
   stageCardMenu();
+#ifdef GUIDE_SCAN_CARDS
+  stageShelfScan();
+#endif
   cb->tick = tick;
   return true;
 }
