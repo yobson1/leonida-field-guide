@@ -528,6 +528,20 @@ int main() {
     assert(styles[1] == cardPin.modifier && styles[2] == 0xb9dc88a0);
     assert(world[34] == cardLegendIcon.style && world[60] == 0x111111);
   }
+  // Radar visibility is independent of category, zoom and other mask bits.
+  world[42] = 0xa500;
+  world[66] = std::bit_cast<U>(153.f * 153.f);
+  syncCard(card, Word(pool), {});
+  assert(world[42] == 0xa500); // active destination
+  world[17] = 2;
+  syncCard(card, Word(pool), {});
+  assert(world[42] == 0xa400 && card.handle == 42);
+  syncCard(card, Word(pool), {explorationRoot});
+  assert(world[42] == 0xa400 && styles[0] == explorationCardFilter);
+  assert(world[67] == 0x7f7fffff);
+  world[66] = std::bit_cast<U>(152.f * 152.f);
+  syncCard(card, Word(pool), {});
+  assert(world[42] == 0xa500 && card.handle == 42);
   world[80] = 43;
   syncCard(card, Word(pool), {123});
   assert(styles[0] == explorationCardFilter);

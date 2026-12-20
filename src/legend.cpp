@@ -121,6 +121,33 @@ void fullPinIcon(uintptr_t, pengvin_regs_t *regs) {
   pinZoomOverrides.fetch_add(1, std::memory_order_relaxed);
 }
 
+// On 1.0.2.1 the low bit at +0xa9 controls the radar independently of the
+// pause map. The game maintains squared distance even for offscreen pins.
+static bool updateRadar(Word pin, U handle, float radius) {
+  if (radius <= 0)
+    return false;
+  float distanceSquared = readAt<float>(pin + 0x108);
+  bool show = distanceSquared <= radius * radius;
+  // A destination should still point towards the selected card at the edge.
+  constexpr U destinationModifier = 0xb9dc88a0;
+  if (!show) {
+    auto count = readAt<U>(pin + 0x44);
+    auto list = readAt<Word>(pin + 0x48);
+    if (list && count <= 32)
+      for (U i = 1; i < count; ++i)
+        if (readAt<U>(list + i * sizeof(U)) == destinationModifier) {
+          show = true;
+          break;
+        }
+  }
+  uint8_t mask;
+  if (!host->memory.read(pin + 0xa9, &mask, 1) || bool(mask & 1) == show ||
+      readAt<U>(pin + 0x140) != handle)
+    return false;
+  mask ^= 1;
+  return host->memory.write(pin + 0xa9, &mask, 1);
+}
+
 void stylePin(Word manager, U handle, const PinStyle &style) {
   Word pin = pinAddress(manager, handle);
   if (!pin || !host->memory.write || readAt<U>(pin + 0x100) != style.sprite ||
@@ -148,9 +175,10 @@ void stylePin(Word manager, U handle, const PinStyle &style) {
       changedFilter = host->memory.write(
           list, reinterpret_cast<const uint8_t *>(&*style.filter), sizeof(U));
   }
+  bool changedRadar = updateRadar(pin, handle, style.radarRadius);
   constexpr float range = std::numeric_limits<float>::max();
   bool changeRange = style.fullSize && readAt<float>(pin + 0x10c) != range;
-  if ((colors == desired && !changeRange && !changedFilter) ||
+  if ((colors == desired && !changeRange && !changedFilter && !changedRadar) ||
       readAt<U>(pin + 0x140) != handle)
     return;
   if (colors != desired)

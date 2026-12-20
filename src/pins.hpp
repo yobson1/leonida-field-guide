@@ -10,12 +10,15 @@ struct PinStyle {
   bool fullSize = false;
   std::array<U, 4> palette{};
   std::optional<U> filter{};
+  float radarRadius = 0;
 };
 constexpr PinStyle cardPin{0x50a12a3a,
                            hash("blip_collectible_card"),
                            0x707a120f,
                            true,
-                           {0x111111, 0x64d4ff, 0x64d4ff, 0x888888}};
+                           {0x111111, 0x64d4ff, 0x64d4ff, 0x888888},
+                           {},
+                           152.4f};
 // Individual rows inherit the world pin style. Use the same artwork at every
 // depth.
 constexpr PinStyle cardLegendIcon{cardPin.style, cardPin.sprite, 0, false,
