@@ -1,11 +1,57 @@
 #include "card_keys.hpp"
 #include "card_menu.hpp"
+#include "interior.hpp"
 #include "legend.hpp"
 #include "models.hpp"
 #include "registry.hpp"
 #include <unordered_set>
 using namespace guide;
 #include <cassert>
+static void testInterior() {
+  Word room[74]{}, object[46]{}, group[8]{}, placement[20]{};
+  Word link = (Word)group, key = 123;
+  U index = 3, instance = 1;
+  float matrix[32]{};
+  matrix[17] = -1;
+  matrix[19] = 100;
+  matrix[20] = 1;
+  matrix[23] = 200;
+  matrix[26] = 1;
+  matrix[27] = 10;
+  auto list = [&](size_t field, Word data) {
+    room[field / 8] = data;
+    room[field / 8 + 1] = 0x10001;
+  };
+  list(0x238, (Word)&link);
+  list(0x1f8, (Word)&key);
+  list(0xe8, (Word)&key);
+  list(0x108, (Word)&index);
+  list(0x118, (Word)&instance);
+  group[5] = 2;
+  group[6] = (Word)placement;
+  object[18] = (Word)matrix;
+  object[19] = 0x20002;
+  Interior interior;
+  interior.add({0x9cc28be, sizeof room, (Word)room});
+  interior.add({0xd1cda668, sizeof group, (Word)group});
+  interior.add({0xba049770, sizeof object, (Word)object});
+  interior.add({0xea6b3a96, sizeof matrix, (Word)matrix});
+  interior.entities = 3;
+  auto resolve = [&] {
+    return interior.world((Word)&placement[10], {0.25f, 0.5f, 1, 1});
+  };
+  auto pos = resolve();
+  assert(pos && pos->x == 99.5f && pos->y == 200.25f && pos->z == 11 &&
+         !pos->w);
+  index = 2;
+  assert(!resolve());
+  index = 3;
+  instance = 2;
+  assert(!resolve());
+  instance = 1;
+  group[5] = 1;
+  assert(!resolve());
+}
 int main() {
   std::unordered_set<U> ids;
   U lastPickup = 0;
@@ -114,6 +160,7 @@ int main() {
     memcpy(out, (void *)a, n);
     return true;
   };
+  testInterior();
   CardTracker cards;
   Word placement[10]{};
   Position xyz{1, 2, 3, 0};
