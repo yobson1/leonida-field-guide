@@ -1,10 +1,19 @@
+#include "card_keys.hpp"
 #include "card_menu.hpp"
 #include "legend.hpp"
 #include "models.hpp"
 #include "registry.hpp"
+#include <unordered_set>
 using namespace guide;
 #include <cassert>
 int main() {
+  std::unordered_set<U> ids;
+  U lastPickup = 0;
+  for (auto key : cardKeys) {
+    assert(key.pickup > lastPickup);
+    assert(key.id && ids.insert(key.id).second);
+    lastPickup = key.pickup;
+  }
   pengvin_host_api_t api{};
   host = &api;
   static bool found = true, active = false, discovered = false;

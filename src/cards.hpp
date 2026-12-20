@@ -32,5 +32,6 @@ struct CardTracker {
   std::unordered_map<Word, std::pair<size_t, size_t>> models;
   U searches = 0, located = 0, checked = 0;
   void poll();
+  void publishMetadata();
 };
 } // namespace guide

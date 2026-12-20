@@ -7,6 +7,8 @@ size_t cursor = 0;
 bool resetPending = false;
 void tick(uintptr_t, U frame, double, bool ready) {
   if (!ready) {
+    if (host->natives.on_script_thread())
+      probeMetadata(false);
     stage("waiting for player");
     resetPending = true;
     return;
@@ -56,9 +58,12 @@ void tick(uintptr_t, U frame, double, bool ready) {
   // much slower native location scan and fallback grace period.
   if (bucket < table.count)
     return;
+  probeMetadata(true);
   const bool pollCards = frame % 15 == 0 || !audit.cards.searches;
-  if (pollCards)
+  if (pollCards) {
+    audit.cards.publishMetadata();
     audit.cards.poll();
+  }
   // The legend selection changes while gameplay is paused. Refresh cards
   // immediately on tab changes instead of waiting for a full registry pass.
   static LegendPath previous{};

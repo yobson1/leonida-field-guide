@@ -16,6 +16,7 @@ namespace guide {
 using U = uint32_t;
 using Word = uint64_t;
 extern const pengvin_host_api_t *host;
+void probeMetadata(bool ready);
 template <class T> T readAt(Word addr) {
   T out{};
   if (!addr ||
