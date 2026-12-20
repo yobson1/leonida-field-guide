@@ -130,7 +130,8 @@ static bool updateRadar(Word pin, U handle, float radius) {
   const bool nearby = distanceSquared <= radius * radius;
   bool show = nearby;
   // A destination should still point towards the selected card at the edge.
-  constexpr U destinationModifier = 0xb9dc88a0;
+  // 0xb9dc88a0 marks map focus. Only 0x3900f5cf follows the GPS target.
+  constexpr U destinationModifier = 0x3900f5cf;
   if (!show) {
     auto count = readAt<U>(pin + 0x44);
     auto list = readAt<Word>(pin + 0x48);

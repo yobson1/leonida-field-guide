@@ -532,6 +532,9 @@ int main() {
   world[42] = 0xa500;
   world[66] = std::bit_cast<U>(153.f * 153.f);
   syncCard(card, Word(pool), {});
+  assert(world[42] == 0xa000); // map focus alone
+  styles[2] = 0x3900f5cf;
+  syncCard(card, Word(pool), {});
   assert(world[42] == 0xa100); // destination stays on radar only
   world[17] = 2;
   syncCard(card, Word(pool), {});
