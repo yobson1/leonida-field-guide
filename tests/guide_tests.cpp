@@ -75,7 +75,7 @@ int main() {
     }
     return true;
   };
-  expectedStyle = 0xbc921ddd;
+  expectedStyle = cardPin.style;
   Item item{123, Card, {1, 2, 3, 0}};
   syncItem(item, false);
   assert(!active);
