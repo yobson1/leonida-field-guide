@@ -22,16 +22,5 @@ inline constexpr U cardSets[] = {
     0x55f2b609, // Delights
     0x9a753087, // BY_Wrestling
 };
-struct CardRecord {
-  U id, label;
-  Word model;
-  bool located = false;
-};
-struct CardTracker {
-  std::array<std::vector<CardRecord>, std::size(cardSets)> sets;
-  std::unordered_map<Word, std::pair<size_t, size_t>> models;
-  U searches = 0, located = 0, checked = 0;
-  void poll();
-  void publishMetadata();
-};
+bool cardPosition(U id, Position &pos);
 } // namespace guide

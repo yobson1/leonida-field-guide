@@ -214,12 +214,14 @@ void rowLookup(uintptr_t site, pengvin_regs_t *r) {
 } // namespace
 void syncCard(Item &card, Word pool, LegendPath path) {
   // Keep the handle alive across filters so a waypoint stays attached.
+  auto previous = card.handle;
   syncItem(card, false);
   if (!card.handle || !pool)
     return;
   auto style = cardPin;
   style.filter = showCard(path, card.setTitle) ? explorationCardFilter : 0;
-  stylePin(pool, card.handle, style);
+  stylePin(pool, card.handle, style, &card.startupMask,
+           previous != card.handle);
 }
 // The game reapplies its default palette after constructing legend blips.
 // Refresh only the saved generation-tagged handles, never ordinary map pins.

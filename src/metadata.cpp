@@ -227,23 +227,4 @@ void probeMetadata(bool ready) {
   }
 }
 
-void CardTracker::publishMetadata() {
-  for (size_t group = 0; group < sets.size(); ++group)
-    for (auto &card : sets[group]) {
-      if (card.located)
-        continue;
-      auto match = survey.positions.find(card.id);
-      if (match == survey.positions.end())
-        continue;
-      U found;
-      if (!call(FOUND, {card.id}, found))
-        continue;
-      card.located = true;
-      if (found)
-        continue;
-      items.push_back({card.id, Card, match->second, 0, 0, card.label});
-      items.back().setTitle = setTitles[group];
-      ++located;
-    }
-}
 } // namespace guide

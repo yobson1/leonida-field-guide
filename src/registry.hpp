@@ -5,7 +5,7 @@
 
 namespace guide {
 struct Audit {
-  CardTracker cards;
+  U cards = 0;
   U photos[2] = {}, vectors[2] = {};
   U named = 0, age = 0;
   U totals[3] = {}, known[3] = {};

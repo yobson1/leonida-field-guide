@@ -49,7 +49,8 @@ void tick(uintptr_t, U frame, double, bool ready) {
     audit.start();
     resetPending = false;
   }
-  if (bucket < table.count)
+  const bool scanning = bucket < table.count;
+  if (scanning)
     scan(table);
   else
     audit.inspectLocations();
@@ -59,11 +60,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
   if (bucket < table.count)
     return;
   probeMetadata(true);
-  const bool pollCards = frame % 15 == 0 || !audit.cards.searches;
-  if (pollCards) {
-    audit.cards.publishMetadata();
-    audit.cards.poll();
-  }
+  const bool pollCards = scanning || frame % 15 == 0;
   // The legend selection changes while gameplay is paused. Refresh cards
   // immediately on tab changes instead of waiting for a full registry pass.
   static LegendPath previous{};
@@ -95,10 +92,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
     audit.logExploration();
     logCardMenu();
     report("pin zoom overrides=%u", pinZoomOverrides.load());
-    report("cards placement matches=%u pool scans=%u located=%u",
-           audit.cards.checked, audit.cards.searches, audit.cards.located);
-    report("exploration tint changes=%u sort rows=%u scanned moved=%u",
-           tinted.load(), sortedRows.load(), demoted.load());
+    report("cards with known positions=%u", audit.cards);
     U managed = 0;
     for (auto &item : items)
       if (item.locationStyle && gamePin(item))

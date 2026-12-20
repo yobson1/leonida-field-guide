@@ -161,38 +161,17 @@ int main() {
     return true;
   };
   testInterior();
-  CardTracker cards;
-  Word placement[10]{};
-  Position xyz{1, 2, 3, 0};
-  memcpy(placement, &xyz, sizeof xyz);
-  Word request[15] = {(Word)placement, 0x4db, 0, 0x330de6c9bd1b2420ULL};
-  Word cardPool[] = {(Word)request, 120ULL | (1ULL << 32)};
-  Word slot = (Word)cardPool;
-  api.title_base = (Word)&slot - 0x875e8c8;
-  cards.sets.back().push_back({123, 0x138b769a, 0x330de6c9bd1b2420ULL});
-  cards.models[request[3]] = {cards.sets.size() - 1, 0};
-  // Stale record with matching low word must be ignored.
-  found = false;
-  placement[9] = 0x4db;
-  cards.poll();
-  assert(items.empty());
-  // Angel - Silver placement in 1.0.2.1.
-  placement[9] = (0x4dbULL << 32) | 1;
-
-  found = true;
-  cards.poll();
-  assert(items.empty() && cards.located == 0);
-  found = false;
-  cards.poll();
-  cards.poll();
-  assert(items.size() == 1 && cards.located == 1 &&
-         items.front().label == 0x138b769a);
-  syncItem(items.front(), false);
-  assert(active);
-  found = true;
-  syncItem(items.front(), false);
-  assert(!active);
-  items.clear();
+  Position xyz{1, 2, 3, 0}, pos{};
+  size_t known = 0;
+  for (auto key : cardKeys)
+    if (cardPosition(key.id, pos)) {
+      ++known;
+      assert(std::isfinite(pos.x) && std::isfinite(pos.y) &&
+             std::isfinite(pos.z));
+    }
+  assert(known == 411 && !cardPosition(0, pos));
+  assert(cardPosition(0xdacfae14, pos) && fabs(pos.x + 4269.187f) < 0.01f);
+  assert(cardPosition(0x5140ad28, pos) && fabs(pos.y + 1417.975f) < 0.01f);
   found = false;
   api.memory.write = [](uintptr_t a, const uint8_t *src, size_t len) {
     memcpy((void *)a, src, len);
@@ -584,6 +563,13 @@ int main() {
     assert(styles[1] == cardPin.modifier && styles[2] == 0xb9dc88a0);
     assert(world[34] == cardLegendIcon.style && world[60] == 0x111111);
   }
+  // New handles have no reliable distance on their creation frame.
+  world[42] = 0xff00;
+  world[66] = 0;
+  stylePin(Word(pool), 42, cardPin, &card.startupMask, true);
+  assert(!world[42] && card.startupMask == 0xff);
+  syncCard(card, Word(pool), {123});
+  assert(world[42] == 0xfa00 && !card.startupMask && !styles[0]);
   // Radar visibility is independent of category, zoom and other mask bits.
   world[42] = 0xa500;
   world[66] = std::bit_cast<U>(153.f * 153.f);

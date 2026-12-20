@@ -84,13 +84,11 @@ void scan(Table table) {
                  kind == Card && set != std::end(cardSets)) {
         U title = readAt<U>(data + 0x44);
         auto group = static_cast<size_t>(set - cardSets);
-        audit.cards.models.emplace(
-            model, std::pair{group, audit.cards.sets[group].size()});
-        audit.cards.sets[group].push_back({node.id, title, model, located});
-        if (located)
+        if (located || cardPosition(node.id, pos)) {
+          ++audit.cards;
           items.push_back({node.id, Card, pos, 0, 0, title});
-        if (located)
           items.back().setTitle = setTitles[group];
+        }
       } else if (located)
         items.push_back({node.id, kind, pos});
       else if (kind)

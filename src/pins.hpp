@@ -26,5 +26,6 @@ constexpr PinStyle cardLegendIcon{cardPin.style, cardPin.sprite, 0, false,
 constexpr PinStyle photoPin{0xbc921ddd, 0xf375e1f2, 0x707a120f, true};
 void forgetPin(U handle);
 U addPin(Word manager, const PinStyle &, Position, U label);
-void stylePin(Word manager, U handle, const PinStyle &);
+void stylePin(Word manager, U handle, const PinStyle &,
+              uint8_t *startupMask = nullptr, bool created = false);
 } // namespace guide

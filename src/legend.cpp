@@ -123,11 +123,21 @@ void fullPinIcon(uintptr_t, pengvin_regs_t *regs) {
 
 // On 1.0.2.1 the low bit at +0xa9 controls the radar independently of the
 // pause map. The game maintains squared distance even for offscreen pins.
-static bool updateRadar(Word pin, U handle, float radius) {
+static bool updateRadar(Word pin, U handle, float radius, uint8_t *startupMask,
+                        bool created) {
   if (radius <= 0)
     return false;
+  // ADD can return before the game computes distance or applies the map
+  // filter. Hide all channels until the next sync, then restore the native
+  // mask and apply range limits in a single write.
+  if (created && startupMask) {
+    *startupMask = readAt<uint8_t>(pin + 0xa9);
+    constexpr uint8_t hidden = 0;
+    return *startupMask && readAt<U>(pin + 0x140) == handle &&
+           host->memory.write(pin + 0xa9, &hidden, 1);
+  }
   float distanceSquared = readAt<float>(pin + 0x108);
-  const bool nearby = distanceSquared <= radius * radius;
+  const bool nearby = distanceSquared > 0 && distanceSquared <= radius * radius;
   bool show = nearby;
   // A destination should still point towards the selected card at the edge.
   // 0xb9dc88a0 marks map focus. Only 0x3900f5cf follows the GPS target.
@@ -147,15 +157,20 @@ static bool updateRadar(Word pin, U handle, float radius) {
       readAt<U>(pin + 0x140) != handle)
     return false;
   auto previous = mask;
+  if (startupMask && *startupMask && !mask)
+    mask = *startupMask;
   mask = (mask & ~1u) | unsigned(show);
   // Quick navigation (Z/D-pad down) uses bit 2 for floating world icons.
   mask = (mask & ~4u) | (nearby ? 4u : 0u);
-  if (mask == previous)
+  if (mask != previous && !host->memory.write(pin + 0xa9, &mask, 1))
     return false;
-  return host->memory.write(pin + 0xa9, &mask, 1);
+  if (startupMask)
+    *startupMask = 0;
+  return mask != previous;
 }
 
-void stylePin(Word manager, U handle, const PinStyle &style) {
+void stylePin(Word manager, U handle, const PinStyle &style,
+              uint8_t *startupMask, bool created) {
   Word pin = pinAddress(manager, handle);
   if (!pin || !host->memory.write || readAt<U>(pin + 0x100) != style.sprite ||
       readAt<U>(pin + 0x88) != style.style)
@@ -182,7 +197,8 @@ void stylePin(Word manager, U handle, const PinStyle &style) {
       changedFilter = host->memory.write(
           list, reinterpret_cast<const uint8_t *>(&*style.filter), sizeof(U));
   }
-  bool changedRadar = updateRadar(pin, handle, style.radarRadius);
+  bool changedRadar =
+      updateRadar(pin, handle, style.radarRadius, startupMask, created);
   constexpr float range = std::numeric_limits<float>::max();
   bool changeRange = style.fullSize && readAt<float>(pin + 0x10c) != range;
   if ((colors == desired && !changeRange && !changedFilter && !changedRadar) ||

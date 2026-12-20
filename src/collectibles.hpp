@@ -18,6 +18,7 @@ struct Item {
   bool waitingForAnchor = false;
   U setTitle = 0;
   bool available = false;
+  uint8_t startupMask = 0;
 };
 struct Node {
   U id, pad;

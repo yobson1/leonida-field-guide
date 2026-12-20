@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(LeonidaFieldGuide VERSION 0.14.1 LANGUAGES CXX)
+project(LeonidaFieldGuide VERSION 0.14.3 LANGUAGES CXX)
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   message(FATAL_ERROR "Configure with -DCMAKE_CXX_COMPILER=clang++")
@@ -14,7 +14,6 @@ endif()
 add_library(guide OBJECT
   src/game.cpp
   src/cards.cpp
-  src/metadata.cpp
   src/interior.cpp
   src/card_menu.cpp
   src/collectibles.cpp
@@ -24,6 +23,11 @@ add_library(guide OBJECT
   src/markers.cpp
   src/mod.cpp
 )
+option(GUIDE_SCAN_CARDS "Log streaming card placements for development" OFF)
+if(GUIDE_SCAN_CARDS)
+  target_sources(guide PRIVATE src/metadata.cpp)
+  target_compile_definitions(guide PUBLIC GUIDE_SCAN_CARDS)
+endif()
 target_include_directories(guide PUBLIC src "${SDK}")
 target_compile_features(guide PUBLIC cxx_std_26)
 target_compile_options(guide PRIVATE -Wall -Wextra -Wpedantic)
