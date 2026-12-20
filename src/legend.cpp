@@ -127,7 +127,8 @@ static bool updateRadar(Word pin, U handle, float radius) {
   if (radius <= 0)
     return false;
   float distanceSquared = readAt<float>(pin + 0x108);
-  bool show = distanceSquared <= radius * radius;
+  const bool nearby = distanceSquared <= radius * radius;
+  bool show = nearby;
   // A destination should still point towards the selected card at the edge.
   constexpr U destinationModifier = 0xb9dc88a0;
   if (!show) {
@@ -141,10 +142,15 @@ static bool updateRadar(Word pin, U handle, float radius) {
         }
   }
   uint8_t mask;
-  if (!host->memory.read(pin + 0xa9, &mask, 1) || bool(mask & 1) == show ||
+  if (!host->memory.read(pin + 0xa9, &mask, 1) ||
       readAt<U>(pin + 0x140) != handle)
     return false;
-  mask ^= 1;
+  auto previous = mask;
+  mask = (mask & ~1u) | unsigned(show);
+  // Quick navigation (Z/D-pad down) uses bit 2 for floating world icons.
+  mask = (mask & ~4u) | (nearby ? 4u : 0u);
+  if (mask == previous)
+    return false;
   return host->memory.write(pin + 0xa9, &mask, 1);
 }
 

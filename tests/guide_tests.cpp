@@ -532,12 +532,12 @@ int main() {
   world[42] = 0xa500;
   world[66] = std::bit_cast<U>(153.f * 153.f);
   syncCard(card, Word(pool), {});
-  assert(world[42] == 0xa500); // active destination
+  assert(world[42] == 0xa100); // destination stays on radar only
   world[17] = 2;
   syncCard(card, Word(pool), {});
-  assert(world[42] == 0xa400 && card.handle == 42);
+  assert(world[42] == 0xa000 && card.handle == 42);
   syncCard(card, Word(pool), {explorationRoot});
-  assert(world[42] == 0xa400 && styles[0] == explorationCardFilter);
+  assert(world[42] == 0xa000 && styles[0] == explorationCardFilter);
   assert(world[67] == 0x7f7fffff);
   world[66] = std::bit_cast<U>(152.f * 152.f);
   syncCard(card, Word(pool), {});
