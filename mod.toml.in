@@ -1,6 +1,6 @@
 name = "Leonida Field Guide"
 version = "@PROJECT_VERSION@"
 author = "yobson"
-description = "Experimental native markers for uncollected items"
+description = "Native markers for uncollected items"
 library = "libleonida_field_guide.so"
 enabled = false
