@@ -7,7 +7,7 @@ and works offline.
 - Find stunt jumps, knife flights, base jumps and WAiNK locations. Incomplete
   entries appear first in purple, followed by completed entries in white.
 - Browse uncollected cards by set. Gold pins disappear when you pick up a card.
-  Includes 460 of 480 card locations across all 18 sets.
+  Includes 461 of 480 card locations across all 18 sets.
 
 **Compatibility** — Linux x86-64, PengVIn, game build `game_scarlett_master 1.0.2.1`.
 
