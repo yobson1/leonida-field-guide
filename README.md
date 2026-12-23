@@ -7,7 +7,7 @@ and works offline.
 - Find stunt jumps, knife flights, base jumps and WAiNK locations. Incomplete
   entries appear first in purple, followed by completed entries in white.
 - Browse uncollected cards by set. Gold pins disappear when you pick up a card.
-  Includes 461 of 480 card locations across all 18 sets.
+  Includes 473 of 480 card locations across all 18 sets.
 
 **Compatibility** — Linux x86-64, PengVIn, game build `game_scarlett_master 1.0.2.1`.
 
@@ -18,7 +18,7 @@ assumes a sibling PengVIn checkout. Override it at configure time with
 `-DSDK=/path/to/PengVIn/crates/pengvin-mod/include`.
 
 ```sh
-cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DGUIDE_SCAN_CARDS=OFF
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DGUIDE_SCAN_CARDS=OFF -DGUIDE_CARD_TOUR=OFF
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
@@ -35,7 +35,7 @@ ctest --test-dir build --output-on-failure
 For diagnostics, build with the optional scanner enabled.
 
 ```sh
-cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DGUIDE_SCAN_CARDS=ON
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DGUIDE_SCAN_CARDS=ON -DGUIDE_CARD_TOUR=OFF
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
