@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(LeonidaFieldGuide VERSION 0.14.19 LANGUAGES CXX)
+project(LeonidaFieldGuide VERSION 0.14.20 LANGUAGES CXX)
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   message(FATAL_ERROR "Configure with -DCMAKE_CXX_COMPILER=clang++")
@@ -15,7 +15,7 @@ add_library(guide OBJECT
   src/game.cpp
   src/cards.cpp
   src/interior.cpp
-  src/card_menu.cpp
+  src/pickup_menu.cpp
   src/collectibles.cpp
   src/registry.cpp
   src/locations.cpp
@@ -29,7 +29,7 @@ if(GUIDE_CARD_TOUR)
   if(GUIDE_SCAN_CARDS)
     message(FATAL_ERROR "Run the card tour separately from the streaming survey")
   endif()
-  target_sources(guide PRIVATE src/card_tour.cpp)
+  target_sources(guide PRIVATE src/pickup_tour.cpp)
   target_compile_definitions(guide PUBLIC GUIDE_CARD_TOUR)
 endif()
 if(GUIDE_SCAN_CARDS)

@@ -1,4 +1,4 @@
-#include "card_menu.hpp"
+#include "pickup_menu.hpp"
 #include "pins.hpp"
 #include <algorithm>
 #include <memory>
@@ -21,17 +21,29 @@ struct Layout {
 };
 static_assert(sizeof(MenuNode) == 40);
 Layout layout;
-MenuNode roots[10], sections[3], collectors[3], sets[setTitles.size()];
+MenuNode roots[10], sections[3], collectors[2 + std::size(collections)],
+    sets[menu.size()];
 struct Config {
   U key, pad, flags, label, sprite, style, unused, rule;
   U extra[6];
 };
+Config makeConfig(U key, const Collection &owner, bool parent) {
+  return {key,
+          0,
+          parent ? 16u : 8u,
+          key,
+          owner.pin.sprite,
+          owner.pin.style,
+          0,
+          0xe145e453,
+          {}};
+}
 struct alignas(16) ConfigGroup {
   uint8_t control[16];
   Config slots[16];
 };
 static_assert(sizeof(ConfigGroup) == 0x390);
-ConfigGroup configs[1 + setTitles.size()];
+ConfigGroup configs[menu.size()];
 std::atomic<U> builds{}, definitions{}, queries{};
 
 void extend(uintptr_t, pengvin_regs_t *r) {
@@ -53,10 +65,16 @@ void extend(uintptr_t, pengvin_regs_t *r) {
   std::copy_n(root->children.data, 3, sections);
   roots[root - source->roots.data].children = {3, 3, sections};
   std::copy_n(group->children.data, 2, collectors);
-  sections[1].children = {3, 3, collectors};
-  collectors[2] = {cardsTitle, 0, {std::size(sets), std::size(sets), sets}, {}};
-  for (size_t i = 0; i < std::size(sets); ++i)
-    sets[i].key = setTitles[i];
+  sections[1].children = {std::size(collectors), std::size(collectors),
+                          collectors};
+  for (size_t i = 0; i < std::size(collections); ++i) {
+    auto &c = collections[i];
+    U count = c.sets.size();
+    auto children = count ? sets + menuIndex(c.title) + 1 : nullptr;
+    collectors[2 + i] = {c.title, 0, {count, count, children}, {}};
+    for (size_t j = 0; j < count; ++j)
+      children[j].key = c.sets[j].title;
+  }
   r->rdx = reinterpret_cast<Word>(&layout);
   ++builds;
 }
@@ -65,10 +83,9 @@ void extend(uintptr_t, pengvin_regs_t *r) {
 // table. The game's own constructor still builds the runtime category.
 void configLookup(uintptr_t, pengvin_regs_t *r) {
   U key = r->r9;
-  auto it = std::ranges::find(setTitles, key);
-  if (it == setTitles.end() && key != cardsTitle)
+  auto index = menuIndex(key);
+  if (index == menu.size())
     return;
-  auto index = key == cardsTitle ? 0 : 1 + (it - setTitles.begin());
   r->rdx = reinterpret_cast<Word>(&configs[index]);
   r->r8 = 0; // group mask
   ++definitions;
@@ -88,8 +105,9 @@ struct alignas(16) RowGroup {
 static_assert(sizeof(RowGroup) == 0x190 && sizeof(Row) == 32);
 // A native legend row has two more indices besides the set -> row list.
 // Navigation maps the row to its parent. Let the game create and cache its
-// own legend icon via cardConfig. Only locationBlip returns the world pin.
+// own legend icon via pickupConfig. Only locationBlip returns the world pin.
 struct Detail {
+  const Collection *owner{};
   Config config{};
   RowGroup parents{};
   std::atomic<U> handle{}, legendHandle{};
@@ -101,7 +119,7 @@ struct List {
 };
 // Readers can retain the array while sorting. Publish complete, stable
 // lists and retain previous versions for the menu's lifetime.
-std::atomic<List *> published[setTitles.size()]{};
+std::atomic<List *> published[menu.size()]{};
 std::vector<std::unique_ptr<List>> storage;
 std::atomic<U> parents{}, names{}, coords{}, legendTints{};
 Detail *detail(U label) {
@@ -130,26 +148,28 @@ void parentLookup(uintptr_t site, pengvin_regs_t *r) {
   }
   ++parents;
 }
-std::array<std::atomic<U>, setTitles.size() + 1> legendHandles{};
+std::array<std::atomic<U>, menu.size()> legendHandles{};
 void legendIcon(uintptr_t, pengvin_regs_t *r) {
   U key = readAt<U>(r->rsi);
-  auto it = std::ranges::find(setTitles, key);
+  auto i = menuIndex(key);
   U handle = readAt<U>(r->rdi + 0x140);
-  if (key == cardsTitle || it != setTitles.end())
-    legendHandles[key == cardsTitle ? 0 : 1 + (it - setTitles.begin())].store(
-        handle);
-  else if (auto d = detail(key))
+  const Collection *owner;
+  if (i != menu.size()) {
+    legendHandles[i].store(handle);
+    owner = menu[i].owner;
+  } else if (auto d = detail(key)) {
     d->legendHandle.store(handle);
-  else
+    owner = d->owner;
+  } else
     return;
-  stylePin(readAt<Word>(host->title_base + 0x7bc6828), handle, cardLegendIcon);
+  stylePin(readAt<Word>(host->title_base + 0x7bc6828), handle, owner->icon());
   ++legendTints;
 }
 // PengVIn skippable calls use zero to run the original function.
 // The map script resolves individual location rows via 3ce31f0, passing
 // the row key by address. Return the existing named coordinate pin only for
-// active card rows. A zero result lets PengVIn run the original lookup.
-std::atomic<U> cardBlips{}, pendingBlips{};
+// active pickup rows. A zero result lets PengVIn run the original lookup.
+std::atomic<U> pickupBlips{}, pendingBlips{};
 void locationBlip(uintptr_t, pengvin_regs_t *r) {
   r->rax = 0;
   if (!r->rcx)
@@ -159,18 +179,18 @@ void locationBlip(uintptr_t, pengvin_regs_t *r) {
   if (auto d = detail(key)) {
     r->rax = d->handle.load();
     if (r->rax)
-      ++cardBlips;
+      ++pickupBlips;
     else
       ++pendingBlips;
   }
 }
-void cardConfig(uintptr_t, pengvin_regs_t *r) {
+void pickupConfig(uintptr_t, pengvin_regs_t *r) {
   auto d = detail(r->rcx);
   r->rax = d ? Word(&d->config.flags) : 0;
   if (d)
     ++names;
 }
-void cardCoords(uintptr_t, pengvin_regs_t *r) {
+void pickupCoords(uintptr_t, pengvin_regs_t *r) {
   r->rax = 0;
   if (!r->rcx)
     return;
@@ -188,10 +208,10 @@ void cardCoords(uintptr_t, pengvin_regs_t *r) {
   }
 }
 void rowLookup(uintptr_t site, pengvin_regs_t *r) {
-  auto it = std::ranges::find(setTitles, U(r->rcx));
-  if (it == setTitles.end())
+  auto i = menuIndex(r->rcx);
+  if (i == menu.size())
     return;
-  auto list = published[it - setTitles.begin()].load();
+  auto list = published[i].load();
   if (!list)
     return;
   Word table = reinterpret_cast<Word>(&list->group);
@@ -212,37 +232,42 @@ void rowLookup(uintptr_t site, pengvin_regs_t *r) {
   ++queries;
 }
 } // namespace
-void syncCard(Item &card, Word pool, LegendPath path) {
+void syncPickup(Item &pickup, Word pool, LegendPath path) {
   // Keep the handle alive across filters so a waypoint stays attached.
-  auto previous = card.handle;
-  syncItem(card, false);
-  if (!card.handle || !pool)
+  auto owner = collectionFor(pickup.kind);
+  if (!owner)
     return;
-  auto style = cardPin;
-  style.filter = showCard(path, card.setTitle) ? explorationCardFilter : 0;
-  stylePin(pool, card.handle, style, &card.startupMask,
-           previous != card.handle);
+  auto previous = pickup.handle;
+  syncItem(pickup, false);
+  if (!pickup.handle || !pool)
+    return;
+  auto style = owner->pin;
+  style.filter = showPickup(path, pickup.setTitle) ? explorationFilter : 0;
+  stylePin(pool, pickup.handle, style, &pickup.startupMask,
+           previous != pickup.handle);
 }
 // The game reapplies its default palette after constructing legend blips.
 // Refresh only the saved generation-tagged handles, never ordinary map pins.
 void refreshLegendIcons(Word pool) {
-  for (auto &entry : legendHandles)
-    if (auto h = entry.load())
-      stylePin(pool, h, cardLegendIcon);
-  for (auto &entry : published)
-    if (auto list = entry.load())
-      for (size_t i = 0; i < list->original.size(); ++i)
-        if (auto h = list->details[i].legendHandle.load())
-          stylePin(pool, h, cardLegendIcon);
+  for (size_t i = 0; i < menu.size(); ++i) {
+    auto icon = menu[i].owner->icon();
+    if (auto h = legendHandles[i].load())
+      stylePin(pool, h, icon);
+    if (auto list = published[i].load())
+      for (size_t j = 0; j < list->original.size(); ++j)
+        if (auto h = list->details[j].legendHandle.load())
+          stylePin(pool, h, icon);
+  }
 }
-void refreshCardRows() {
-  std::array<std::vector<Row>, setTitles.size()> rows;
+void refreshPickupRows() {
+  std::array<std::vector<Row>, menu.size()> rows;
   for (const auto &item : items) {
-    if (item.kind != Card || !item.label || !item.available)
+    if (!item.setTitle || !item.label || !item.available)
       continue;
-    auto it = std::ranges::find(setTitles, item.setTitle);
-    if (it != setTitles.end())
-      rows[it - setTitles.begin()].push_back({item.label, {}, item.pos});
+    auto i = menuIndex(item.setTitle);
+    if (i != menu.size() && !menu[i].parent() &&
+        item.kind == menu[i].owner->kind)
+      rows[i].push_back({item.label, {}, item.pos});
   }
   for (size_t i = 0; i < rows.size(); ++i) {
     auto &next = rows[i];
@@ -261,54 +286,39 @@ void refreshCardRows() {
     for (size_t j = 0; j < list.rows.size(); ++j) {
       U label = list.rows[j].label;
       auto &d = list.details[j];
-      d.config = {label,
-                  0,
-                  8,
-                  label,
-                  cardLegendIcon.sprite,
-                  cardLegendIcon.style,
-                  0,
-                  0xe145e453,
-                  {}};
+      d.owner = menu[i].owner;
+      d.config = makeConfig(label, *d.owner, false);
       std::ranges::fill(d.parents.control, 0x80);
       d.parents.control[0] = label & 127;
-      d.parents.slots[0] = {label, 0, 1, 1, &setTitles[i]};
+      d.parents.slots[0] = {label, 0, 1, 1, &menu[i].title};
     }
     std::ranges::fill(list.group.control, 0x80);
-    list.group.control[0] = setTitles[i] & 127;
+    list.group.control[0] = menu[i].title & 127;
     U count = list.rows.size();
-    list.group.slots[0] = {setTitles[i], 0, count, count, list.rows.data()};
+    list.group.slots[0] = {menu[i].title, 0, count, count, list.rows.data()};
     published[i].store(&list);
-    report("card menu set=%08x rows=%u", setTitles[i], count);
+    report("pickup menu set=%08x rows=%u", menu[i].title, count);
   }
   for (const auto &item : items)
-    if (item.kind == Card && item.available)
+    if (item.setTitle && item.available)
       if (auto d = detail(item.label))
         d->handle.store(item.handle);
 }
-void logCardMenu() {
-  report("card location blips resolved=%u pending=%u", cardBlips.load(),
+void logPickupMenu() {
+  report("pickup location blips resolved=%u pending=%u", pickupBlips.load(),
          pendingBlips.load());
-  report("card links parents=%u names=%u coords=%u legend styles=%u",
+  report("pickup links parents=%u names=%u coords=%u legend styles=%u",
          parents.load(), names.load(), coords.load(), legendTints.load());
-  report("card menu builds=%u definitions=%u row lookups=%u", builds.load(),
+  report("pickup menu builds=%u definitions=%u row lookups=%u", builds.load(),
          definitions.load(), queries.load());
 }
-void stageCardMenu() {
+void stagePickupMenu() {
   for (size_t i = 0; i < std::size(configs); ++i) {
     auto &group = configs[i];
-    U key = i ? setTitles[i - 1] : cardsTitle;
+    U key = menu[i].title;
     std::ranges::fill(group.control, 0x80);
     group.control[0] = key & 127;
-    group.slots[0] = {key,
-                      0,
-                      i ? 8u : 16u,
-                      key,
-                      cardLegendIcon.sprite,
-                      cardLegendIcon.style,
-                      0,
-                      0xe145e453,
-                      {}};
+    group.slots[0] = makeConfig(key, *menu[i].owner, menu[i].parent());
   }
   auto &h = host->hooks;
   auto hook = [&](Word offset, std::initializer_list<uint8_t> bytes, auto cb) {
@@ -334,18 +344,18 @@ void stageCardMenu() {
                           true);
     };
     bool blip = callHook(0x3ce31fe, 0x2f6a610, locationBlip);
-    report("card location blip hook=%d", blip);
+    report("pickup location blip hook=%d", blip);
     bool tint = hook(0x2b1be5c, {0x8b, 0xaf, 0x40, 1, 0, 0}, legendIcon);
     bool path = hook(0x2b1ad47, {0x89, 0xfa, 0x41, 0xff, 0xc8}, parentLookup);
     bool reverse =
         hook(0x2b1bef2, {0x89, 0xc8, 0x41, 0xff, 0xc9}, parentLookup);
-    bool fallbackIcon = callHook(0x2b1bdff, 0x2b14cf0, cardConfig);
-    bool title = callHook(0x3e94a68, 0x2b14cf0, cardConfig);
-    bool pos = callHook(0x3cd2450, 0x3ce1e70, cardCoords);
-    report("card hooks tint=%d fallback=%d path=%d reverse=%d title=%d "
+    bool fallbackIcon = callHook(0x2b1bdff, 0x2b14cf0, pickupConfig);
+    bool title = callHook(0x3e94a68, 0x2b14cf0, pickupConfig);
+    bool pos = callHook(0x3cd2450, 0x3ce1e70, pickupCoords);
+    report("pickup hooks tint=%d fallback=%d path=%d reverse=%d title=%d "
            "pos=%d",
            tint, fallbackIcon, path, reverse, title, pos);
   }
-  logLine(ready ? "Card legend staged" : "Card legend unavailable");
+  logLine(ready ? "Pickup legend staged" : "Pickup legend unavailable");
 }
 } // namespace guide

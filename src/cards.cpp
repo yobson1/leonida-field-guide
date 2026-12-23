@@ -4,11 +4,7 @@ namespace guide {
 namespace {
 // Game 1.0.2.1 regional, interior and live pickup placements. First match per
 // collectible ID.
-struct CardPosition {
-  U id;
-  float x, y, z;
-};
-constexpr CardPosition positions[] = {
+constexpr PickupPosition positions[] = {
     {0x00f01fa2, -3906.651611f, -3038.201660f, 3.337229f},
     {0x02d39699, -3282.745361f, 6307.852051f, 354.233887f},
     {0x0343c784, -1171.499268f, -960.242676f, 7.887946f},
@@ -490,13 +486,9 @@ constexpr CardPosition positions[] = {
     {0xff938ecf, -4432.437012f, -4032.500244f, 1.183376f},
     {0xfff7d795, -291.656097f, -1050.057129f, 3.197184f},
 };
-static_assert(std::ranges::is_sorted(positions, {}, &CardPosition::id));
+static_assert(std::ranges::is_sorted(positions, {}, &PickupPosition::id));
 } // namespace
 bool cardPosition(U id, Position &pos) {
-  auto it = std::ranges::lower_bound(positions, id, {}, &CardPosition::id);
-  if (it == std::end(positions) || it->id != id)
-    return false;
-  pos = {it->x, it->y, it->z, 0};
-  return true;
+  return lookupPosition(positions, id, pos);
 }
 } // namespace guide

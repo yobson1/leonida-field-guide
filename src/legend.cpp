@@ -191,7 +191,7 @@ void stylePin(Word manager, U handle, const PinStyle &style,
     Word list = readAt<Word>(pin + 0x48);
     U current = readAt<U>(list);
     if (list && current != *style.filter &&
-        (current == style.style || current == explorationCardFilter ||
+        (current == style.style || current == explorationFilter ||
          current == 0) &&
         readAt<U>(pin + 0x140) == handle && readAt<Word>(pin + 0x48) == list)
       changedFilter = host->memory.write(

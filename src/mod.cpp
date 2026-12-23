@@ -1,5 +1,5 @@
-#include "card_menu.hpp"
 #include "legend.hpp"
+#include "pickup_menu.hpp"
 #include "registry.hpp"
 
 namespace guide {
@@ -43,7 +43,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
     for (auto &item : items)
       syncItem(item, true);
     items.clear();
-    refreshCardRows();
+    refreshPickupRows();
     bucket = cursor = 0;
     current = table;
     audit.start();
@@ -54,7 +54,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
     scan(table);
   else
     audit.inspectLocations();
-  // The pause menu caches its children when it opens. Publish card rows
+  // The pause menu caches its children when it opens. Publish pickup rows
   // as soon as the collectible registry is ready, independently of the
   // much slower native location scan and fallback grace period.
   if (bucket < table.count)
@@ -63,8 +63,8 @@ void tick(uintptr_t, U frame, double, bool ready) {
 #ifdef GUIDE_CARD_TOUR
   tourTick();
 #endif
-  const bool pollCards = scanning || frame % 15 == 0;
-  // The legend selection changes while gameplay is paused. Refresh cards
+  const bool pollPickups = scanning || frame % 15 == 0;
+  // The legend selection changes while gameplay is paused. Refresh pickups
   // immediately on tab changes instead of waiting for a full registry pass.
   static LegendPath previous{};
   LegendPath path{};
@@ -75,15 +75,15 @@ void tick(uintptr_t, U frame, double, bool ready) {
                       std::min<U>(count, path.size()) * sizeof(U));
   Word pool = readAt<Word>(host->title_base + 0x7bc6828);
   bool changed = path != previous;
-  if (changed || pollCards) {
+  if (changed || pollPickups) {
     if (changed)
       report("legend path depth=%u root=%08x category=%08x child=%08x", count,
              path[0], path[1], path[2]);
     previous = path;
     for (auto &item : items)
-      if (item.kind == Card)
-        syncCard(item, pool, path);
-    refreshCardRows();
+      if (item.setTitle)
+        syncPickup(item, pool, path);
+    refreshPickupRows();
     refreshLegendIcons(pool);
   }
   if (!audit.done)
@@ -93,9 +93,9 @@ void tick(uintptr_t, U frame, double, bool ready) {
     return;
   if (frame % 900 == 0 || audit.age == 301) {
     audit.logExploration();
-    logCardMenu();
+    logPickupMenu();
     report("pin zoom overrides=%u", pinZoomOverrides.load());
-    report("cards with known positions=%u", audit.cards);
+    report("pickups with known positions=%u", audit.pickups);
     U managed = 0;
     for (auto &item : items)
       if (item.locationStyle && gamePin(item))
@@ -114,7 +114,7 @@ void tick(uintptr_t, U frame, double, bool ready) {
         syncItem(item, false, pool, !path[1]);
   if (frame % 3 == 0)
     for (size_t i = 0; i < items.size() && i < 12; i++) {
-      if (items[cursor].kind != Card && !items[cursor].photoTitle)
+      if (!items[cursor].setTitle && !items[cursor].photoTitle)
         syncItem(items[cursor], false, pool);
       cursor = (cursor + 1) % items.size();
     }
@@ -166,7 +166,7 @@ pengvin_mod_entry(const pengvin_host_api_t *api, pengvin_mod_callbacks_t *cb) {
       api->hooks.stage_entry(api->hooks.ctx, draw, drawScale, sizeof drawScale,
                              fullPinIcon, nullptr, 0, nullptr);
   logLine(zoom ? "Pin zoom hook staged" : "Pin zoom hook unavailable");
-  stageCardMenu();
+  stagePickupMenu();
 #ifdef GUIDE_SCAN_CARDS
   stageShelfScan();
 #endif

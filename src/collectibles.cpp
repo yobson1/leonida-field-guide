@@ -1,4 +1,4 @@
-#include "cards.hpp"
+#include "collections.hpp"
 #include "models.hpp"
 #include <algorithm>
 
@@ -7,8 +7,9 @@ Kind classify(U category, Word model) {
   for (auto seed : seeds)
     if (seed.key == model)
       return seed.kind;
-  if (std::ranges::contains(cardSets, category))
-    return Card;
+  for (auto &c : collections)
+    if (!c.sets.empty() && c.groupTitle(category))
+      return c.kind;
   switch (category) {
   case 0x364e85a0:
   case 0x6f99fad6:

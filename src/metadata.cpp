@@ -1,5 +1,4 @@
-#include "card_keys.hpp"
-#include "card_menu.hpp"
+#include "collections.hpp"
 #include "interior.hpp"
 #include "registry.hpp"
 #include <algorithm>
@@ -59,7 +58,7 @@ struct ShelfHit {
 };
 std::mutex hitLock;
 std::vector<ShelfHit> hits;
-std::atomic<U> groupsSeen{}, placementsSeen{}, cardMatches{};
+std::atomic<U> groupsSeen{}, placementsSeen{}, pickupMatches{};
 bool shelfHook = false;
 void copyGroup(uintptr_t base, pengvin_regs_t *regs) {
   Word parent = regs->r15;
@@ -74,11 +73,10 @@ void copyGroup(uintptr_t base, pengvin_regs_t *regs) {
   placementsSeen += count;
   for (U i = 0; i < count; ++i) {
     auto record = readAt<Placement>(data + i * sizeof(Placement));
-    auto key =
-        std::ranges::lower_bound(cardKeys, record.pickup, {}, &CardKey::pickup);
-    if (key == std::end(cardKeys) || key->pickup != record.pickup)
+    auto key = findPickup(record.pickup);
+    if (!key)
       continue;
-    ++cardMatches;
+    ++pickupMatches;
     auto pos = shelfWorld(readAt<Position>(parent + 56),
                           readAt<Position>(parent + 16), record.pos);
     if (!pos)
@@ -128,9 +126,8 @@ bool inspect(Word resource, U name) {
         return false;
       for (U k = 0; k < bytes / sizeof(Placement); ++k) {
         auto &record = batch[k];
-        auto key = std::ranges::lower_bound(cardKeys, record.pickup, {},
-                                            &CardKey::pickup);
-        if (key == std::end(cardKeys) || key->pickup != record.pickup)
+        auto key = findPickup(record.pickup);
+        if (!key)
           continue;
         auto pos = record.pos;
         if (survey.mapPhase) {
@@ -202,14 +199,14 @@ void resumeProgress() {
   std::ifstream in(checkpoint());
   U end, next, slot, retries, count;
   if (!(in >> end >> next >> slot >> retries >> count) || end != survey.end ||
-      next >= end || retries > next || count > 480)
+      next >= end || retries > next || count > pickupCount)
     return;
   std::vector<U> retry(retries), ids(count);
   for (auto &i : retry)
     if (!(in >> i) || !std::ranges::contains(survey.maps, i))
       return;
   for (auto &id : ids)
-    if (!(in >> id) || !std::ranges::contains(cardKeys, id, &CardKey::id))
+    if (!(in >> id) || !isPickupId(id))
       return;
   // Older checkpoints only stored a cursor into the original order.
   auto tail = std::span(survey.maps).subspan(next);
@@ -399,11 +396,11 @@ void probeMetadata(bool ready) {
          (survey.next >= 16500 && survey.next % 20 == 0 &&
           survey.next != survey.end && limit))) {
       report("metadata next=%u slot=%u pool=%u/%u groups=%u placements=%u "
-             "card_matches=%u",
+             "pickup_matches=%u",
              survey.next,
              survey.next < survey.end ? survey.maps[survey.next] : 0, used,
              capacity, groupsSeen.load(), placementsSeen.load(),
-             cardMatches.load());
+             pickupMatches.load());
       survey.lastLogged = survey.next;
     }
   }
@@ -497,9 +494,10 @@ void probeMetadata(bool ready) {
       report("metadata retry slots=%u concurrency=4", survey.end);
       return;
     }
-    report("shelf groups=%u placements=%u card_matches=%u populated_state_2=%u",
-           groupsSeen.load(), placementsSeen.load(), cardMatches.load(),
-           survey.stateTwo);
+    report(
+        "shelf groups=%u placements=%u pickup_matches=%u populated_state_2=%u",
+        groupsSeen.load(), placementsSeen.load(), pickupMatches.load(),
+        survey.stateTwo);
     report("metadata complete unique=%zu duplicates=%u failed=%u",
            survey.positions.size(), survey.duplicates, survey.failed);
     if (survey.mapPhase)

@@ -1,11 +1,11 @@
 #pragma once
-#include "cards.hpp"
+#include "collectibles.hpp"
 #include "locations.hpp"
 #include <fstream>
 
 namespace guide {
 struct Audit {
-  U cards = 0;
+  U pickups = 0;
   U photos[2] = {}, vectors[2] = {};
   U named = 0, age = 0;
   U totals[3] = {}, known[3] = {};

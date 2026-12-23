@@ -1,11 +1,8 @@
 #pragma once
-#include "game.hpp"
+#include "pickup.hpp"
 namespace guide {
 // 1.0.2.1 pickup definitions joined to collectible IDs by their model keys.
-struct CardKey {
-  U pickup, id;
-};
-inline constexpr CardKey cardKeys[] = {
+inline constexpr PickupKey cardKeys[] = {
     {0x010ee1a1, 0x9a0d66b5}, {0x01d6b413, 0x46a57460},
     {0x02ea3b6e, 0x4050b116}, {0x03f470b6, 0xa6eea6bc},
     {0x047e8fe0, 0x4ac7f0df}, {0x0618f347, 0x42eddfca},

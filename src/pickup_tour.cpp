@@ -1,5 +1,4 @@
-#include "card_keys.hpp"
-#include "cards.hpp"
+#include "collections.hpp"
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -97,7 +96,7 @@ struct Tour {
     Target t{};
     while (in >> std::ws && !in.eof()) {
       if (!(in >> std::hex >> t.id >> t.hint.x >> t.hint.y >> t.hint.z) ||
-          !std::ranges::contains(cardKeys, t.id, &CardKey::id) ||
+          !isPickupId(t.id) ||
           std::ranges::contains(route, t.id, &Target::id) ||
           !near(t.hint, {}, 20000) || !(std::abs(t.hint.z) < 1500) ||
           !call(MODEL, {t.id}, t.model) || !t.model)

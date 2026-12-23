@@ -1,8 +1,8 @@
 #include "card_keys.hpp"
-#include "card_menu.hpp"
 #include "interior.hpp"
 #include "legend.hpp"
 #include "models.hpp"
+#include "pickup_menu.hpp"
 #include "registry.hpp"
 #include <unordered_set>
 using namespace guide;
@@ -161,7 +161,7 @@ int main() {
   assert(!classify(0, 0xbd1b2420));
   api.log = [](uintptr_t, pengvin_log_level_t, pengvin_utf8_t) {};
   for (auto set : cardSets)
-    assert(classify(set, 0) == Card);
+    assert(classify(set.category, 0) == Card);
   api.memory.read = [](uintptr_t a, uint8_t *out, size_t n) {
     memcpy(out, (void *)a, n);
     return true;
@@ -175,6 +175,20 @@ int main() {
       assert(std::isfinite(pos.x) && std::isfinite(pos.y) &&
              std::isfinite(pos.z));
     }
+  for (auto key : cardKeys) {
+    auto match = findPickup(key.pickup);
+    assert(match && match->id == key.id && isPickupId(key.id));
+  }
+  assert(!findPickup(0) && !isPickupId(0));
+  static constexpr Collection sample[] = {collections[0],
+                                          {Meteor, 42, {99}, {}, {}, nullptr}};
+  static constexpr auto mixed = makeMenu<sample>();
+  static_assert(!mixed.back().parent() &&
+                mixed.back().owner->groupTitle(123) == 42 &&
+                mixed.back().owner->icon().style == 99);
+  static_assert(showPickup({explorationRoot, 42}, 42, mixed));
+  static_assert(!showPickup({explorationRoot, 42}, cardSets[0].title, mixed));
+  static_assert(!showPickup({explorationRoot, cardsTitle}, 42, mixed));
   assert(known == 480 && !cardPosition(0, pos));
   assert(cardPosition(0x351ae1d5, pos) && fabs(pos.x + 1837.941040f) < 0.001f &&
          fabs(pos.y + 2879.461426f) < 0.001f &&
@@ -460,7 +474,7 @@ int main() {
     hooks[user] = before;
     return true;
   };
-  stageCardMenu();
+  stagePickupMenu();
   assert(hooks.size() == 12);
   Word roots[10][5]{}, sections[3][5]{}, collectors[2][5]{};
   Word layout[15] = {0xa0000000aULL, (Word)roots};
@@ -479,25 +493,27 @@ int main() {
   Word branch = readAt<Word>(readAt<Word>(regs.rdx + 8) + 8 * 40 + 16);
   Word cardsNode = readAt<Word>(branch + 40 + 16) + 80;
   assert(readAt<U>(cardsNode) == cardsTitle &&
-         readAt<U>(cardsNode + 12) == setTitles.size());
-  for (size_t i = 0; i < setTitles.size(); ++i) {
+         readAt<U>(cardsNode + 12) == std::size(cardSets));
+  for (size_t i = 0; i < std::size(cardSets); ++i) {
     regs.r9 = readAt<U>(readAt<Word>(cardsNode + 16) + i * 40);
     hooks.at(0x2b121f1)(0, &regs);
-    assert(readAt<U>(regs.rdx + 16) == setTitles[i] &&
+    assert(readAt<U>(regs.rdx + 16) == cardSets[i].title &&
            readAt<U>(regs.rdx + 32) == cardPin.sprite &&
            readAt<U>(regs.rdx + 36) == 0x50a12a3a);
   }
-  assert(showCard({explorationRoot}, setTitles[2]));
-  assert(showCard({explorationRoot, cardsTitle, setTitles[2]}, setTitles[2]));
-  assert(!showCard({explorationRoot, cardsTitle, setTitles[1]}, setTitles[2]));
-  assert(!showCard({explorationRoot, 123, 456}, setTitles[2]));
-  assert(!showCard({explorationRoot, 0x7ad702e4}, setTitles[2]));
-  assert(!showCard({explorationRoot, 0x698a24f5}, setTitles[2]));
+  assert(showPickup({explorationRoot}, cardSets[2].title));
+  assert(showPickup({explorationRoot, cardsTitle, cardSets[2].title},
+                    cardSets[2].title));
+  assert(!showPickup({explorationRoot, cardsTitle, cardSets[1].title},
+                     cardSets[2].title));
+  assert(!showPickup({explorationRoot, 123, 456}, cardSets[2].title));
+  assert(!showPickup({explorationRoot, 0x7ad702e4}, cardSets[2].title));
+  assert(!showPickup({explorationRoot, 0x698a24f5}, cardSets[2].title));
   Word managerAddr = (Word)pool;
   api.title_base = Word(&managerAddr) - 0x7bc6828;
   regs.rdi = self;
-  marker[34] = cardLegendIcon.style;
-  regs.rsi = Word(&setTitles[2]);
+  marker[34] = cardPin.style;
+  regs.rsi = Word(&cardSets[2].title);
   marker[64] = cardPin.sprite;
   marker[60] = 0xff64d4ff;
   marker[67] = 0;
@@ -507,13 +523,13 @@ int main() {
   assert(marker[60] == 0xff111111 && marker[61] == 0x8864d4ff && !marker[67]);
   items.clear();
   items.push_back({123, Card, xyz, 0, 0, 123});
-  items.back().setTitle = setTitles[2];
+  items.back().setTitle = cardSets[2].title;
   syncItem(items.back(), false, 0, false);
   assert(!active && items.back().available);
-  refreshCardRows();
-  regs.rcx = setTitles[2];
+  refreshPickupRows();
+  regs.rcx = cardSets[2].title;
   hooks.at(0x2b15ad4)(0x2b15ad4, &regs);
-  assert(regs.rax == 1 && readAt<U>(regs.rsi + 16) == setTitles[2] &&
+  assert(regs.rax == 1 && readAt<U>(regs.rsi + 16) == cardSets[2].title &&
          readAt<U>(readAt<Word>(regs.rsi + 32)) == 123);
   hooks.at(0x2b16307)(0x2b16307, &regs);
   hooks.at(0x2b16422)(0x2b16422, &regs);
@@ -521,7 +537,7 @@ int main() {
   regs.rcx = regs.rdi = 123;
   hooks.at(0x2b1ad47)(0x2b1ad47, &regs);
   assert(regs.r8 == 1 &&
-         readAt<U>(readAt<Word>(regs.rax + 32)) == setTitles[2]);
+         readAt<U>(readAt<Word>(regs.rax + 32)) == cardSets[2].title);
   hooks.at(0x2b1bef2)(0x2b1bef2, &regs);
   assert(regs.r9 == 1 && regs.r8 == regs.rax);
   hooks.at(0x3e94a68)(0, &regs);
@@ -544,7 +560,7 @@ int main() {
   assert(!lookup.rax);
   items.back().handle = 42;
   active = true;
-  refreshCardRows();
+  refreshPickupRows();
   // A separate legend handle must survive the game's delayed palette reset.
   marker[80] = 0x113;
   regs.rdi = self;
@@ -553,7 +569,7 @@ int main() {
   marker[60] = 0xff64d4ff;
   refreshLegendIcons((Word)pool);
   assert(marker[60] == 0xff111111 && marker[61] == 0x8864d4ff);
-  assert(showCard({}, setTitles[2]));
+  assert(showPickup({}, cardSets[2].title));
   auto &card = items.back();
   auto &world = markers[0];
   Word worldSelf = Word(world);
@@ -566,44 +582,45 @@ int main() {
   world[17] = 3;
   memcpy(world + 18, &list, 8);
   for (auto path :
-       {LegendPath{}, LegendPath{explorationRoot, cardsTitle, setTitles[1]},
+       {LegendPath{},
+        LegendPath{explorationRoot, cardsTitle, cardSets[1].title},
         LegendPath{explorationRoot}, LegendPath{123},
         LegendPath{explorationRoot, cardsTitle, card.setTitle}, LegendPath{}}) {
-    syncCard(card, Word(pool), path);
+    syncPickup(card, Word(pool), path);
     assert(card.handle == 42 && active);
     assert(styles[0] ==
-           (showCard(path, card.setTitle) ? explorationCardFilter : 0));
+           (showPickup(path, card.setTitle) ? explorationFilter : 0));
     assert(styles[1] == cardPin.modifier && styles[2] == 0xb9dc88a0);
-    assert(world[34] == cardLegendIcon.style && world[60] == 0x111111);
+    assert(world[34] == cardPin.style && world[60] == 0x111111);
   }
   // New handles have no reliable distance on their creation frame.
   world[42] = 0xff00;
   world[66] = 0;
   stylePin(Word(pool), 42, cardPin, &card.startupMask, true);
   assert(!world[42] && card.startupMask == 0xff);
-  syncCard(card, Word(pool), {123});
+  syncPickup(card, Word(pool), {123});
   assert(world[42] == 0xfa00 && !card.startupMask && !styles[0]);
   // Radar visibility is independent of category, zoom and other mask bits.
   world[42] = 0xa500;
   world[66] = std::bit_cast<U>(153.f * 153.f);
-  syncCard(card, Word(pool), {});
+  syncPickup(card, Word(pool), {});
   assert(world[42] == 0xa000); // map focus alone
   styles[2] = 0x3900f5cf;
-  syncCard(card, Word(pool), {});
+  syncPickup(card, Word(pool), {});
   assert(world[42] == 0xa100); // destination stays on radar only
   world[17] = 2;
-  syncCard(card, Word(pool), {});
+  syncPickup(card, Word(pool), {});
   assert(world[42] == 0xa000 && card.handle == 42);
-  syncCard(card, Word(pool), {explorationRoot});
-  assert(world[42] == 0xa000 && styles[0] == explorationCardFilter);
+  syncPickup(card, Word(pool), {explorationRoot});
+  assert(world[42] == 0xa000 && styles[0] == explorationFilter);
   assert(world[67] == 0x7f7fffff);
   world[66] = std::bit_cast<U>(152.f * 152.f);
-  syncCard(card, Word(pool), {});
+  syncPickup(card, Word(pool), {});
   assert(world[42] == 0xa500 && card.handle == 42);
   world[80] = 43;
-  syncCard(card, Word(pool), {123});
-  assert(styles[0] == explorationCardFilter);
-  refreshCardRows();
+  syncPickup(card, Word(pool), {123});
+  assert(styles[0] == explorationFilter);
+  refreshPickupRows();
   resolve(0, &lookup);
   assert(lookup.rax == 42);
   selectedLabel = 456;
@@ -611,9 +628,9 @@ int main() {
   assert(!lookup.rax);
   selectedLabel = 123;
   found = true;
-  syncCard(items.back(), 0, {123});
+  syncPickup(items.back(), 0, {123});
   assert(!active && !items.back().handle);
-  refreshCardRows();
+  refreshPickupRows();
   regs.rsi = 0;
   hooks.at(0x2b15ad4)(0x2b15ad4, &regs);
   assert(!regs.rsi);
@@ -628,10 +645,10 @@ int main() {
   for (U i = 0; i < 2; ++i) {
     Item card{100 + i, Card, {float(100 + i), 2, 3, 0}, 42 + i, 0, 500 + i};
     card.available = true;
-    card.setTitle = setTitles[2];
+    card.setTitle = cardSets[2].title;
     items.push_back(card);
   }
-  refreshCardRows();
+  refreshPickupRows();
   for (U i : {0u, 1u, 0u}) {
     selectedLabel = 500 + i;
     resolve(0, &lookup);

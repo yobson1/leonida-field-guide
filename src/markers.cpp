@@ -1,3 +1,4 @@
+#include "collections.hpp"
 #include "legend.hpp"
 #include "registry.hpp"
 
@@ -9,11 +10,12 @@ constexpr const char *styles[] = {"",
                                   "blip_style_companion",
                                   "blip_style_temporary_vehicle"};
 static PinStyle pinStyleFor(const Item &item) {
-  return item.photoTitle ? photoPin
-         : item.kind == Card
-             ? cardPin
-             : PinStyle{item.locationStyle ? item.locationStyle
-                                           : hash(styles[item.kind])};
+  if (item.photoTitle)
+    return photoPin;
+  if (auto c = collectionFor(item.kind))
+    return c->pin;
+  return PinStyle{item.locationStyle ? item.locationStyle
+                                     : hash(styles[item.kind])};
 }
 U addPin(Word manager, const PinStyle &style, Position position, U label) {
   auto [x, y, z, w] = position;

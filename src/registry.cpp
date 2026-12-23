@@ -1,5 +1,5 @@
 #include "registry.hpp"
-#include "card_menu.hpp"
+#include "collections.hpp"
 #include <algorithm>
 
 namespace guide {
@@ -80,14 +80,12 @@ void scan(Table table) {
         pin.photoTitle = index ? boardTitle : tagTitle;
         pin.waitingForAnchor = !located;
         items.push_back(pin);
-      } else if (auto set = std::ranges::find(cardSets, category);
-                 kind == Card && set != std::end(cardSets)) {
+      } else if (auto c = collectionFor(kind); c && c->groupTitle(category)) {
         U title = readAt<U>(data + 0x44);
-        auto group = static_cast<size_t>(set - cardSets);
-        if (located || cardPosition(node.id, pos)) {
-          ++audit.cards;
-          items.push_back({node.id, Card, pos, 0, 0, title});
-          items.back().setTitle = setTitles[group];
+        if (located || (c->position && c->position(node.id, pos))) {
+          ++audit.pickups;
+          items.push_back({node.id, kind, pos, 0, 0, title});
+          items.back().setTitle = c->groupTitle(category);
         }
       } else if (located)
         items.push_back({node.id, kind, pos});
