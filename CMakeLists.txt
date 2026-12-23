@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(LeonidaFieldGuide VERSION 0.14.15 LANGUAGES CXX)
+project(LeonidaFieldGuide VERSION 0.14.16 LANGUAGES CXX)
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   message(FATAL_ERROR "Configure with -DCMAKE_CXX_COMPILER=clang++")
@@ -24,6 +24,14 @@ add_library(guide OBJECT
   src/mod.cpp
 )
 option(GUIDE_SCAN_CARDS "Log streaming card placements for development" OFF)
+option(GUIDE_CARD_TOUR "Visit diagnostic card targets and log live coordinates" OFF)
+if(GUIDE_CARD_TOUR)
+  if(GUIDE_SCAN_CARDS)
+    message(FATAL_ERROR "Run the card tour separately from the streaming survey")
+  endif()
+  target_sources(guide PRIVATE src/card_tour.cpp)
+  target_compile_definitions(guide PUBLIC GUIDE_CARD_TOUR)
+endif()
 if(GUIDE_SCAN_CARDS)
   target_sources(guide PRIVATE src/metadata.cpp)
   target_compile_definitions(guide PUBLIC GUIDE_SCAN_CARDS)

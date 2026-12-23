@@ -60,6 +60,9 @@ void tick(uintptr_t, U frame, double, bool ready) {
   if (bucket < table.count)
     return;
   probeMetadata(true);
+#ifdef GUIDE_CARD_TOUR
+  tourTick();
+#endif
   const bool pollCards = scanning || frame % 15 == 0;
   // The legend selection changes while gameplay is paused. Refresh cards
   // immediately on tab changes instead of waiting for a full registry pass.
