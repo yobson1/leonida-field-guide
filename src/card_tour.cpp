@@ -128,7 +128,18 @@ struct Tour {
     phase = Done;
     report("tour finished live=%zu targets=%zu", found, route.size());
     std::error_code ec;
-    std::filesystem::remove(running, ec);
+    if (found == route.size()) {
+      std::filesystem::remove(running, ec);
+    } else {
+      auto retry = running;
+      retry.replace_extension("tsv");
+      if (!std::filesystem::exists(retry, ec) && !ec)
+        std::filesystem::rename(running, retry, ec);
+      if (!ec)
+        logLine("tour available again on next launch");
+    }
+    if (ec)
+      logLine("tour route cleanup failed");
   }
   void travel(Clock::time_point now) {
     last.reset();
