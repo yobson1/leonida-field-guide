@@ -83,6 +83,7 @@ struct Tour {
   Position home{};
   Clock::time_point next{}, since{};
   size_t index = 0, found = 0;
+  bool held = false, recorded = false, frozen = false;
   std::optional<Position> last;
   bool load() {
     if (!host->data_dir.len)
@@ -131,6 +132,13 @@ struct Tour {
   }
   void travel(Clock::time_point now) {
     last.reset();
+    recorded = false;
+    if (!frozen && !invoke(freeze, {ped[0], ped[1], 1})) {
+      logLine("tour freeze failed");
+      phase = Done;
+      return;
+    }
+    frozen = true;
     since = now;
     if (index < route.size()) {
       auto p = route[index].hint;
@@ -151,7 +159,14 @@ struct Tour {
   }
   void tick() {
     auto now = Clock::now();
-    if (phase == Done || now < next)
+    if (phase == Done || !host->input.is_key_down)
+      return;
+    const bool down = host->input.is_key_down(0x27);
+    const bool advance =
+        down && !held &&
+        (!host->input.window_focused || host->input.window_focused());
+    held = down;
+    if (!advance && (now < next || phase == Waiting))
       return;
     next = now + 500ms;
     Pair current{}, result{};
@@ -160,15 +175,11 @@ struct Tour {
     if (phase == Waiting) {
       if (!invoke(vehicle, {current[0], current[1], 0}, &result) ||
           result != Pair{} || !objects().entries) {
+        logLine("tour needs player on foot and object pool ready");
         since = {};
         return;
       }
-      if (since == Clock::time_point{}) {
-        since = now;
-        return;
-      }
-      if (now - since < 5s)
-        return;
+
       if (!invoke(coords, {current[0], current[1], 1}, &result))
         return;
       home = std::bit_cast<Position>(result);
@@ -181,11 +192,6 @@ struct Tour {
         return;
       }
       ped = current;
-      if (!invoke(freeze, {ped[0], ped[1], 1})) {
-        phase = Done;
-        logLine("tour freeze failed");
-        return;
-      }
       phase = Visiting;
       travel(now);
       return;
@@ -210,15 +216,39 @@ struct Tour {
       return;
     }
     auto &t = route[index];
-    auto live = locate(t);
-    if (live && last && near(*live, *last, 0.01f)) {
-      report("tour live item=%08x model=%016lx xyz=%.6f %.6f %.6f", t.id,
-             t.model, live->x, live->y, live->z);
-      ++found;
-    } else if (now - since < 10s) {
+    if (frozen) {
+      U ready = 0;
+      if (now - since < 1s)
+        return;
+      if (!call(loaded, {ped[0], ped[1]}, ready) || !(ready & 255)) {
+        if (now - since > 12s) {
+          logLine("tour collision timeout, returning");
+          index = route.size();
+          travel(now);
+        }
+        return;
+      }
+      if (!invoke(freeze, {ped[0], ped[1], 0}))
+        return;
+      frozen = false;
+      logLine("tour ready, press Right Arrow to continue");
+    }
+    if (!recorded) {
+      auto live = locate(t);
+      if (live && last && near(*live, *last, 0.01f)) {
+        report("tour live item=%08x model=%016lx xyz=%.6f %.6f %.6f", t.id,
+               t.model, live->x, live->y, live->z);
+        ++found;
+        recorded = true;
+      }
       last = live;
+    }
+    if (!advance)
       return;
-    } else {
+    result = {};
+    if (!invoke(vehicle, {ped[0], ped[1], 0}, &result) || result != Pair{})
+      return;
+    if (!recorded) {
       U collected = 0;
       bool ok = call(FOUND, {t.id}, collected);
       report("tour miss item=%08x collected=%d", t.id,
