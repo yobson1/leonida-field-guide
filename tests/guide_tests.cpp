@@ -175,7 +175,7 @@ int main() {
       assert(std::isfinite(pos.x) && std::isfinite(pos.y) &&
              std::isfinite(pos.z));
     }
-  assert(known == 478 && !cardPosition(0, pos));
+  assert(known == 479 && !cardPosition(0, pos));
   assert(cardPosition(0x351ae1d5, pos) && fabs(pos.x + 1837.941040f) < 0.001f &&
          fabs(pos.y + 2879.461426f) < 0.001f &&
          fabs(pos.z - 5.136060f) < 0.001f);
