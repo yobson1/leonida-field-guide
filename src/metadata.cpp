@@ -28,7 +28,8 @@ struct Placement {
   U pickup;
   std::byte pad[36];
   Position pos;
-  Word extra[2];
+  U count, capacity;
+  Word attachments;
 };
 static_assert(sizeof(Placement) == 80 && offsetof(Placement, pos) == 48);
 struct Pending {
@@ -38,6 +39,7 @@ struct Pending {
 struct Survey {
   std::array<Pending, 24> pending{};
   std::unordered_map<U, Position> positions;
+  std::unordered_map<U, Position> attached;
   Word pool = 0;
   std::vector<U> maps;
   bool mapPhase = false, retrying = false;
@@ -49,11 +51,83 @@ struct Survey {
   bool started = false, done = false;
 } survey;
 
+// Optional diagnostic labels only. Coordinates and progress always come from
+// the game.
+std::unordered_map<U, std::string> labels;
+void loadLabels() {
+  if (!host->data_dir.len)
+    return;
+  std::filesystem::path dir(
+      std::string((const char *)host->data_dir.data, host->data_dir.len));
+  std::ifstream in(dir / "scan-names.tsv");
+  U id;
+  std::string name;
+  while (in >> std::hex >> id && in.get() == '\t' && std::getline(in, name))
+    if (!name.empty() && name.size() <= 160)
+      labels.emplace(id, name);
+}
+const char *categoryName(U category) {
+  switch (category) {
+  case 0x364e85a0:
+    return "Meteorite";
+  case 0x6f99fad6:
+    return "Meteorite or related item";
+  case 0x66d7b9dd:
+    return "Cocaine Flamingo";
+  case 0x2f6d591b:
+    return "Gold Doubloon";
+  case 0x9050ff59:
+    return "Watch";
+  case 0x6affc74a:
+  case 0x57361fb7:
+  case 0x40f3f333:
+  case 0x9cae2aaa:
+  case 0x597a243f:
+    return "Kenton wreck";
+  case 0xcd246fcf:
+    return "Ocio wreck";
+  default:
+    return "Unidentified";
+  }
+}
+const char *itemName(U id) {
+  if (auto it = labels.find(id); it != labels.end())
+    return it->second.c_str();
+  if (isPickupId(id))
+    return "Collectible Card";
+  auto it = audit.collectibleCategories.find(id);
+  return it == audit.collectibleCategories.end() ? "Unidentified"
+                                                 : categoryName(it->second);
+}
+// Shared pickup models carry the collectible ID on a typed placement
+// attachment. Never assume a fixed position in the attachment array.
+U attachedId(const Placement &record) {
+  if (!record.attachments || record.count > record.capacity ||
+      record.capacity > 32)
+    return 0;
+  for (U i = 0; i < record.count; ++i) {
+    auto field = readAt<Word>(record.attachments + 8 * i);
+    if (field && readAt<Word>(field) == host->title_base + 0x63fea00)
+      return readAt<U>(field + 32);
+  }
+  return 0;
+}
+void logAttached(U id, Word source, Position pos, const char *origin) {
+  auto it = audit.collectibleCategories.find(id);
+  if (it == audit.collectibleCategories.end())
+    return;
+  bool added = survey.attached.emplace(id, pos).second;
+  report("attachment %s source=%016lx category=%08x item=%08x xyz=%.6f %.6f "
+         "%.6f duplicate=%d name=%s",
+         origin, source, it->second, id, pos.x, pos.y, pos.z, !added,
+         itemName(id));
+}
 // Streaming workers copy pickup groups before the source page is discarded.
 // Keep copies only. The script thread owns the survey and does all logging.
 struct ShelfHit {
   U id;
   Word parent;
+  bool attached;
   Position pos;
 };
 std::mutex hitLock;
@@ -74,7 +148,8 @@ void copyGroup(uintptr_t base, pengvin_regs_t *regs) {
   for (U i = 0; i < count; ++i) {
     auto record = readAt<Placement>(data + i * sizeof(Placement));
     auto key = findPickup(record.pickup);
-    if (!key)
+    U item = key ? key->id : attachedId(record);
+    if (!item)
       continue;
     ++pickupMatches;
     auto pos = shelfWorld(readAt<Position>(parent + 56),
@@ -83,7 +158,7 @@ void copyGroup(uintptr_t base, pengvin_regs_t *regs) {
       continue;
     auto id = readAt<Word>(parent + 8);
     std::lock_guard guard(hitLock);
-    hits.push_back({key->id, id, *pos});
+    hits.push_back({item, id, !key, *pos});
   }
 }
 void drainHits() {
@@ -92,10 +167,15 @@ void drainHits() {
     std::lock_guard guard(hitLock);
     pending.swap(hits);
   }
-  for (auto [id, parent, pos] : pending) {
+  for (auto [id, parent, attached, pos] : pending) {
+    if (attached) {
+      logAttached(id, parent, pos, "shelf");
+      continue;
+    }
     bool added = survey.positions.emplace(id, pos).second;
-    report("shelf parent=%016lx item=%08x xyz=%.6f %.6f %.6f duplicate=%d",
-           parent, id, pos.x, pos.y, pos.z, !added);
+    report(
+        "shelf parent=%016lx item=%08x xyz=%.6f %.6f %.6f duplicate=%d name=%s",
+        parent, id, pos.x, pos.y, pos.z, !added, itemName(id));
   }
 }
 bool inspect(Word resource, U name) {
@@ -127,7 +207,8 @@ bool inspect(Word resource, U name) {
       for (U k = 0; k < bytes / sizeof(Placement); ++k) {
         auto &record = batch[k];
         auto key = findPickup(record.pickup);
-        if (!key)
+        U item = key ? key->id : attachedId(record);
+        if (!item || (!key && !audit.collectibleCategories.contains(item)))
           continue;
         auto pos = record.pos;
         if (survey.mapPhase) {
@@ -140,23 +221,29 @@ bool inspect(Word resource, U name) {
                    name, interior.entities, interior.rooms.bytes,
                    interior.groups.bytes, interior.objects.bytes,
                    interior.matrices.bytes);
-            report("interior unresolved slot=%u item=%08x local=%.3f %.3f %.3f",
-                   name, key->id, pos.x, pos.y, pos.z);
+            report("interior unresolved slot=%u item=%08x local=%.3f %.3f %.3f "
+                   "name=%s",
+                   name, item, pos.x, pos.y, pos.z, itemName(item));
             continue;
           }
           pos = *world;
-          report("interior slot=%u item=%08x xyz=%.3f %.3f %.3f", name, key->id,
-                 pos.x, pos.y, pos.z);
+          report("interior slot=%u item=%08x xyz=%.3f %.3f %.3f name=%s", name,
+                 item, pos.x, pos.y, pos.z, itemName(item));
         }
         if (!(fabs(pos.x) < 50000 && fabs(pos.y) < 50000 &&
               fabs(pos.z) < 5000 && fabs(pos.x) + fabs(pos.y) > 1))
           continue;
         pos.w = 0;
+        if (!key) {
+          logAttached(item, name, pos, survey.mapPhase ? "interior" : "region");
+          continue;
+        }
         bool added = survey.positions.emplace(key->id, pos).second;
         if (!added)
           ++survey.duplicates;
-        report("metadata region=%08x item=%08x xyz=%.6f %.6f %.6f duplicate=%d",
-               name, key->id, pos.x, pos.y, pos.z, !added);
+        report("metadata region=%08x item=%08x xyz=%.6f %.6f %.6f duplicate=%d "
+               "name=%s",
+               name, key->id, pos.x, pos.y, pos.z, !added, itemName(item));
       }
     }
   }
@@ -362,6 +449,8 @@ void stageShelfScan() {
   logLine(shelfHook ? "shelf scanner staged" : "shelf scanner unavailable");
 }
 void probeMetadata(bool ready) {
+  if (!survey.started && ready)
+    loadLabels();
   drainHits();
   auto base = host->title_base;
   if (!survey.started && ready)
@@ -448,9 +537,10 @@ void probeMetadata(bool ready) {
 
       ++survey.completed;
       if (survey.completed % 50 == 0)
-        report("metadata progress=%u unique=%zu duplicates=%u failed=%u",
-               survey.completed, survey.positions.size(), survey.duplicates,
-               survey.failed);
+        report("metadata progress=%u pickups=%zu attachments_this_session=%zu "
+               "duplicates=%u failed=%u",
+               survey.completed, survey.positions.size(),
+               survey.attached.size(), survey.duplicates, survey.failed);
     }
     if (!ready || pending >= limit || survey.next == survey.end)
       continue;
@@ -498,8 +588,18 @@ void probeMetadata(bool ready) {
         "shelf groups=%u placements=%u pickup_matches=%u populated_state_2=%u",
         groupsSeen.load(), placementsSeen.load(), pickupMatches.load(),
         survey.stateTwo);
-    report("metadata complete unique=%zu duplicates=%u failed=%u",
-           survey.positions.size(), survey.duplicates, survey.failed);
+    std::unordered_map<U, U> counts;
+    for (auto &[id, pos] : survey.attached)
+      if (auto it = audit.collectibleCategories.find(id);
+          it != audit.collectibleCategories.end())
+        ++counts[it->second];
+    for (auto [category, n] : counts)
+      report("attachment category=%08x unique_this_session=%u name=%s",
+             category, n, categoryName(category));
+    report("metadata complete unique=%zu duplicates=%u failed=%u "
+           "attachments_this_session=%zu",
+           survey.positions.size(), survey.duplicates, survey.failed,
+           survey.attached.size());
     if (survey.mapPhase)
       report("interior complete blocks=%u unresolved=%u", survey.pages,
              survey.unresolved);

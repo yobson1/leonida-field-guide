@@ -66,8 +66,11 @@ The scanner skips the regional pass when it can resume the map pass from
 coordinates. The checkpoint stores IDs and progress and clears on completion.
 
 The final `metadata complete` line reports unique card IDs found across
-all passes, including collected cards. The scanner logs coordinates for
-review. Map pins use the positions compiled into the mod and your save’s
+all passes, including collected cards. The scanner reports other collectibles separately under
+`attachment`, with counts for the current session. For individual names,
+optionally place `scan-names.tsv` in the mod data directory. Each line
+contains a hexadecimal collectible ID, a tab and a display name. Names
+are only used for logging. Map pins use the positions compiled into the mod and your save’s
 collection status.
 
 CMake remembers this option. To return to normal play, run the **Build and

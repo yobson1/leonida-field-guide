@@ -5,6 +5,9 @@
 
 namespace guide {
 struct Audit {
+#ifdef GUIDE_SCAN_CARDS
+  std::unordered_map<U, U> collectibleCategories;
+#endif
   U pickups = 0;
   U photos[2] = {}, vectors[2] = {};
   U named = 0, age = 0;

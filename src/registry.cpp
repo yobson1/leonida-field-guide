@@ -65,6 +65,10 @@ void scan(Table table) {
         logLine(line);
       }
       audit.total++;
+#ifdef GUIDE_SCAN_CARDS
+      if (node.id != category)
+        audit.collectibleCategories.emplace(node.id, category);
+#endif
 
       Position pos{};
       bool photo = (category == tagCategory || category == boardCategory) &&
