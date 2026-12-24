@@ -128,6 +128,7 @@ pengvin_mod_entry(const pengvin_host_api_t *api, pengvin_mod_callbacks_t *cb) {
       api->size < sizeof(*api) || cb->size < sizeof(*cb))
     return false;
   host = api;
+  registerSettings(api->config);
   logLine("Leonida Field Guide " GUIDE_VERSION " loaded");
   staged =
       api->hooks.stage_call &&

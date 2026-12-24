@@ -8,7 +8,7 @@ constexpr PinStyle cardPin{0x50a12a3a,
                            true,
                            {0x111111, 0x64d4ff, 0x64d4ff, 0x888888},
                            {},
-                           152.4f};
+                           &cardSettings};
 inline constexpr U cardsTitle = 0x61ae48b9;
 inline constexpr PickupSet cardSets[] = {
     {0x37aacdeb, 0xe5767501}, // Hooker

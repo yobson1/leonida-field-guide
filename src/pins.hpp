@@ -1,5 +1,6 @@
 #pragma once
 #include "collectibles.hpp"
+#include "settings.hpp"
 #include <optional>
 
 namespace guide {
@@ -10,7 +11,7 @@ struct PinStyle {
   bool fullSize = false;
   std::array<U, 4> palette{};
   std::optional<U> filter{};
-  float radarRadius = 0;
+  const PickupSettings *settings = nullptr;
 };
 constexpr PinStyle photoPin{0xbc921ddd, 0xf375e1f2, 0x707a120f, true};
 void forgetPin(U handle);

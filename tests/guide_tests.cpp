@@ -58,7 +58,46 @@ static void testInterior() {
   group[5] = 1;
   assert(!resolve());
 }
+static void testSettings() {
+  static pengvin_config_int_fn update;
+  static uintptr_t target;
+  static U count;
+  pengvin_config_api_t api{};
+  static bool defaults[64];
+  static int64_t ranges[64];
+  api.register_bool = [](uintptr_t, pengvin_utf8_t, pengvin_utf8_t,
+                         pengvin_utf8_t, bool initial, pengvin_config_bool_fn,
+                         uintptr_t) {
+    defaults[++count] = initial;
+    return count;
+  };
+  api.get_bool = [](uintptr_t, U id) { return defaults[id]; };
+  api.register_int = [](uintptr_t, pengvin_utf8_t key, pengvin_utf8_t,
+                        pengvin_utf8_t, int64_t initial, int64_t, int64_t,
+                        int64_t, pengvin_config_int_fn cb, uintptr_t user) {
+    if (std::string_view((const char *)key.data, key.len) ==
+        "cards_quick_metres") {
+      update = cb;
+      target = user;
+      initial = 750;
+    }
+    ranges[++count] = initial;
+    return count;
+  };
+  api.get_int = [](uintptr_t, U id) { return ranges[id]; };
+  registerSettings(api);
+  assert(count == std::size(spots) + std::size(explorationNames) + 3);
+  assert(update && cardSettings.quick.metres == 750);
+  assert(cardSettings.quick.visible(51 * 51));
+  update(target, 0, 50);
+  assert(!cardSettings.quick.visible(51 * 51));
+  for (auto v : {&cardSettings.quick, &cardSettings.radar}) {
+    float d = v->metres;
+    assert(v->visible(d * d) && !v->visible(d * d + 1));
+  }
+}
 int main() {
+  testSettings();
   std::unordered_set<U> ids;
   U lastPickup = 0;
   for (auto key : cardKeys) {
@@ -91,8 +130,8 @@ int main() {
       break;
     }
     case 0xDDBB343E2839E45E:
-      assert(args[0] == 42 && (args[1] == 0x138b769a || args[1] == boardTitle ||
-                               args[1] == tagTitle));
+      assert(args[0] == 42 && (args[1] == 123 || args[1] == 0x138b769a ||
+                               args[1] == boardTitle || args[1] == tagTitle));
       break;
     case 0xF57F32D06A5B1F7F:
       *out = 77;
@@ -267,6 +306,15 @@ int main() {
     regs.r14 = (Word)&group.slots[0].definition;
     displayLocations(0, &regs);
     assert(flags == 1 && group.slots[0].fields[2] == 0);
+    spotSettings[j].enabled = false;
+    displayLocations(0, &regs);
+    assert(flags == 0);
+    spotSettings[j].enabled = true;
+    flags = 1;
+    group.slots[0].fields[2] = 1;
+    displayLocations(0, &regs);
+    assert(flags == 1 && group.slots[0].fields[2] == 1);
+    group.slots[0].fields[2] = 0;
     flags = 4;
     displayLocations(0, &regs);
     assert(flags == 4);
@@ -607,16 +655,33 @@ int main() {
   assert(world[42] == 0xa000); // map focus alone
   styles[2] = 0x3900f5cf;
   syncPickup(card, Word(pool), {});
-  assert(world[42] == 0xa100); // destination stays on radar only
+  assert(world[42] == 0xa100); // Preserve the native compass bit when clear.
+  cardSettings.quick.metres = 200;
+  cardSettings.radar.metres = 0;
+  syncPickup(card, Word(pool), {});
+  assert(world[42] == 0xa500); // destination survives zero minimap range
+  cardSettings.quick.metres = 50;
+  cardSettings.radar.metres = 100;
   world[17] = 2;
   syncPickup(card, Word(pool), {});
   assert(world[42] == 0xa000 && card.handle == 42);
   syncPickup(card, Word(pool), {explorationRoot});
   assert(world[42] == 0xa000 && styles[0] == explorationFilter);
   assert(world[67] == 0x7f7fffff);
-  world[66] = std::bit_cast<U>(152.f * 152.f);
+  world[66] = std::bit_cast<U>(100.f * 100.f);
   syncPickup(card, Word(pool), {});
-  assert(world[42] == 0xa500 && card.handle == 42);
+  assert(world[42] == 0xa100);
+  world[42] |= 0x0800; // Preserve the native compass bit when set.
+  world[66] = std::bit_cast<U>(50.f * 50.f);
+  syncPickup(card, Word(pool), {});
+  assert(world[42] == 0xad00 && card.handle == 42);
+  expectedStyle = cardPin.style;
+  cardSettings.enabled = false;
+  syncPickup(card, Word(pool), {});
+  assert(!card.handle && !card.available);
+  cardSettings.enabled = true;
+  syncPickup(card, Word(pool), {});
+  assert(card.handle == 42 && card.available);
   world[80] = 43;
   syncPickup(card, Word(pool), {123});
   assert(styles[0] == explorationFilter);

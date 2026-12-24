@@ -30,6 +30,18 @@ ctest --test-dir build --output-on-failure
 3. Copy `libleonida_field_guide.so` and `mod.toml` from `dist/` into that folder.
 4. Enable **Leonida Field Guide** in the PengVIn launcher and start the game.
 
+## Visibility settings
+
+PengVIn’s mod settings let you toggle cards and individual Exploration
+categories. Collected cards always disappear. Completed stunts and scanned
+locations stay visible. Reopen the map to refresh cached legend rows after
+changing categories.
+
+Card ranges default to 100 m on the minimap and 50 m in Quick Navigation
+(Z or D-pad down). Set a range to zero to hide card pins on that display.
+The minimap still shows the selected destination. The game controls compass
+visibility. Distance limits leave the pause map unrestricted.
+
 ## Card scan mode
 
 For diagnostics, build with the optional scanner enabled.

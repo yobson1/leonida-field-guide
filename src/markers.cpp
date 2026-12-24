@@ -39,6 +39,14 @@ U addPin(Word manager, const PinStyle &style, Position position, U label) {
   return handle;
 }
 void syncItem(Item &item, bool clearing, Word manager, bool visible) {
+  if (item.photoTitle)
+    visible &=
+        explorationSettings[item.photoTitle == boardTitle ? billboards : 6]
+            .enabled.load();
+  if (item.locationStyle)
+    for (size_t i = 0; i < std::size(spots); ++i)
+      if (item.locationStyle == spots[i].style)
+        visible &= spotSettings[i].enabled.load();
   U result;
   if (item.handle) {
     if (!call(EXISTS, {item.handle}, result))

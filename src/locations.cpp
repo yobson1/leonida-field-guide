@@ -1,4 +1,4 @@
-#include "locations.hpp"
+#include "settings.hpp"
 
 namespace guide {
 bool anchorPosition(U id, U index, Position &p) {
@@ -40,24 +40,27 @@ size_t explorationIndex(U type) {
       return billboards - 1;
   return billboards;
 }
+const CategorySetting *categorySetting(Word definition) {
+  U type, id;
+  memcpy(&type, (const void *)(definition + 8), 4);
+  for (size_t i = 0; i < std::size(spots); ++i)
+    if (type == spots[i].type)
+      return &spotSettings[i];
+  memcpy(&id, (const void *)definition, 4);
+  if (auto photo = photoCategory(id))
+    return &explorationSettings[photo == boardCategory ? billboards : 6];
+  auto index = explorationIndex(type);
+  if (index != billboards)
+    return &explorationSettings[index];
+  if (haveBillboards && id)
+    for (auto &candidate : billboardIds)
+      if (candidate == id)
+        return &explorationSettings[billboards];
+  return nullptr;
+}
 bool trackLocation(Word definition) {
-  U type;
-  memcpy(&type, (const void *)(definition + 8), sizeof type);
-  for (auto spot : spots)
-    if (spot.type == type)
-      return true;
-  if (explorationIndex(type) != billboards)
-    return true;
-  U id;
-  memcpy(&id, (const void *)definition, sizeof id);
-  if (photoCategory(id))
-    return true;
-  if (!haveBillboards.load())
-    return false;
-  for (auto &candidate : billboardIds)
-    if (id && candidate.load() == id)
-      return true;
-  return false;
+  auto category = categorySetting(definition);
+  return category && category->enabled;
 }
 
 // Count only anchors linked by the game. A fallback coordinate marker must

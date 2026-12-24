@@ -238,7 +238,7 @@ void syncPickup(Item &pickup, Word pool, LegendPath path) {
   if (!owner)
     return;
   auto previous = pickup.handle;
-  syncItem(pickup, false);
+  syncItem(pickup, owner->pin.settings && !owner->pin.settings->enabled);
   if (!pickup.handle || !pool)
     return;
   auto style = owner->pin;
