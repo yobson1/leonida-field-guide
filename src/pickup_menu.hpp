@@ -44,8 +44,11 @@ constexpr bool showPickup(LegendPath path, U set,
   if (!path[1])
     return !path[2];
   auto entry = std::ranges::find(entries, set, &MenuEntry::title);
-  return entry != entries.end() && path[1] == entry->owner->title &&
-         (!path[2] || path[2] == set);
+  if (entry == entries.end() || path[1] != entry->owner->title)
+    return false;
+  // Flat categories put the selected row in slot 2. Only grouped
+  // collections use that slot as a filter for the visible set.
+  return entry->owner->sets.empty() || !path[2] || path[2] == set;
 }
 void stagePickupMenu();
 void syncPickup(Item &pickup, Word pool, LegendPath path);

@@ -86,6 +86,12 @@ void scan(Table table) {
         items.push_back(pin);
       } else if (auto c = collectionFor(kind); c && c->groupTitle(category)) {
         U title = readAt<U>(data + 0x44);
+        if (kind == Meteor || kind == Flamingo) {
+          U number = fieldNumber(kind, node.id, pos);
+          located = number != 0;
+          if (located)
+            title = fieldLabel(kind, number);
+        }
         if (located || (c->position && c->position(node.id, pos))) {
           ++audit.pickups;
           items.push_back({node.id, kind, pos, 0, 0, title});

@@ -86,7 +86,7 @@ static void testSettings() {
   };
   api.get_int = [](uintptr_t, U id) { return ranges[id]; };
   registerSettings(api);
-  assert(count == std::size(spots) + std::size(explorationNames) + 3);
+  assert(count == std::size(spots) + std::size(explorationNames) + 9);
   assert(update && cardSettings.quick.metres == 750);
   assert(cardSettings.quick.visible(51 * 51));
   update(target, 0, 50);
@@ -121,7 +121,7 @@ int main() {
              (args[1] == 0x9ada7cc9 || args[1] == photoPin.sprite));
       break;
     case MODEL:
-      *out = 0x330de6c9bd1b2420ULL;
+      *out = args[0] == 123 ? 0x330de6c9bd1b2420ULL : 0;
       break;
     case BLIP_COORDS: {
       assert(count == 2 && args[0] == 77);
@@ -247,6 +247,47 @@ int main() {
   Node node{123, 0, (Word)object, 0};
   Word chain = (Word)&node;
   current = {(Word)&chain, 1, 0};
+  static_assert(showPickup({explorationRoot, meteorTitle}, meteorTitle));
+  static_assert(!showPickup({explorationRoot, meteorTitle}, flamingoTitle));
+  static_assert(showPickup({explorationRoot, flamingoTitle}, flamingoTitle));
+  static_assert(
+      showPickup({explorationRoot, meteorTitle, 0xf16400ac}, meteorTitle));
+  static_assert(
+      showPickup({explorationRoot, flamingoTitle, fieldLabel(Flamingo, 18)},
+                 flamingoTitle));
+  static_assert(
+      !showPickup({explorationRoot, meteorTitle, 0xf16400ac}, flamingoTitle));
+  static_assert(collectionFor(Meteor)->icon().palette[0] == 0x3991ff);
+  static_assert(collectionFor(Flamingo)->icon().palette[1] == 0xb665ff);
+  static_assert(collectionFor(Meteor)->icon().palette[1] == 0x3991ff);
+  static_assert(collectionFor(Flamingo)->pin.palette[1] == 0xb665ff);
+  static_assert(collectionFor(Meteor)->icon().sprite == 0x4a9bc367);
+  static_assert(collectionFor(Flamingo)->icon().sprite == 0xe33231c4);
+  static_assert(collectionFor(Flamingo)->icon().palette[0] ==
+                cardPin.palette[0]);
+  static_assert(cardPin.palette[0] == 0x111111);
+  static_assert(fieldLabel(Meteor, meteorCount) != fieldLabel(Flamingo, 1));
+  auto checkField = [&](Kind kind, U category, U id, U number, float x,
+                        const PickupSettings *settings) {
+    auto owner = collectionFor(kind);
+    assert(owner && owner->pin.settings == settings);
+    node.id = id;
+    data[6] = category;
+    bucket = 0;
+    audit.start();
+    scan(current);
+    assert(items.size() == 1 && items.front().kind == kind &&
+           items.front().setTitle == owner->title);
+    assert(items.front().label == fieldLabel(kind, number) &&
+           fabs(items.front().pos.x - x) < 0.001f);
+    items.clear();
+  };
+  checkField(Meteor, 0x364e85a0, 0x17db0e75, 281, -4084.771f, &meteorSettings);
+  checkField(Flamingo, 0x66d7b9dd, 0x078f29e6, 18, -4074.216f,
+             &flamingoSettings);
+  node.id = 123;
+  data[6] = 0;
+  bucket = 0;
   audit.start();
   scan(current);
   assert(audit.matched == 1 && items.empty());

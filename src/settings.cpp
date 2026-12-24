@@ -63,5 +63,7 @@ void registerSettings(const pengvin_config_api_t &api) {
   }
 
   registerPickup(api, "cards", "Cards", cardSettings);
+  registerPickup(api, "meteorites", "Meteorites", meteorSettings);
+  registerPickup(api, "flamingos", "Cocaine Flamingos", flamingoSettings);
 }
 } // namespace guide

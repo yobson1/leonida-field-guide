@@ -1,10 +1,34 @@
 #pragma once
 #include "card_keys.hpp"
 #include "cards.hpp"
+#include "field_positions.hpp"
 
 namespace guide {
+constexpr PinStyle fieldPin(U sprite, U color, const PickupSettings *settings,
+                            bool standalone = false) {
+  auto pin = cardPin;
+  pin.sprite = sprite;
+  if (standalone)
+    pin.palette[0] = color;
+  pin.palette[1] = pin.palette[2] = color;
+  pin.settings = settings;
+  return pin;
+}
 inline constexpr Collection collections[] = {
     {Card, cardsTitle, cardPin, cardSets, cardKeys, cardPosition},
+    {Meteor,
+     meteorTitle,
+     fieldPin(hash("blip_ambient_collectible_meteorite"), 0x3991ff,
+              &meteorSettings, true),
+     {},
+     {},
+     nullptr},
+    {Flamingo,
+     flamingoTitle,
+     fieldPin(hash("blip_drugs_pack"), 0xb665ff, &flamingoSettings),
+     {},
+     {},
+     nullptr},
 };
 constexpr const Collection *collectionFor(Kind kind) {
   for (auto &c : collections)

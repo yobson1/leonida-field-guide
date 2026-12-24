@@ -12,7 +12,7 @@ struct PickupSettings {
   Visibility radar{100}, quick{50};
   std::atomic<bool> enabled{true};
 };
-inline PickupSettings cardSettings;
+inline PickupSettings cardSettings, meteorSettings, flamingoSettings;
 struct CategorySetting {
   std::atomic<bool> enabled{true};
 };

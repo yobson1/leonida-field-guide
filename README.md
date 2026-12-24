@@ -8,6 +8,8 @@ and works offline.
   entries appear first in purple, followed by completed entries in white.
 - Browse uncollected cards by set. Gold pins disappear when you pick up a card.
   Includes all 480 card locations across all 18 sets.
+- Find 292 meteorites and 125 cocaine flamingos.
+  Each has a numbered entry under Exploration → Collectors.
 
 **Compatibility** — Linux x86-64, PengVIn, game build `game_scarlett_master 1.0.2.1`.
 
@@ -32,13 +34,13 @@ ctest --test-dir build --output-on-failure
 
 ## Visibility settings
 
-PengVIn’s mod settings let you toggle cards and individual Exploration
-categories. Collected cards always disappear. Completed stunts and scanned
+PengVIn’s mod settings let you toggle cards, meteorites, flamingos and individual Exploration
+categories. Collected pickups always disappear. Completed stunts and scanned
 locations stay visible. Reopen the map to refresh cached legend rows after
 changing categories.
 
-Card ranges default to 100 m on the minimap and 50 m in Quick Navigation
-(Z or D-pad down). Set a range to zero to hide card pins on that display.
+Each pickup category defaults to 100 m on the minimap and 50 m in Quick Navigation
+(Z or D-pad down). Set a range to zero to hide its pins on that display.
 The minimap still shows the selected destination. The game controls compass
 visibility. Distance limits leave the pause map unrestricted.
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(LeonidaFieldGuide VERSION 0.14.26 LANGUAGES CXX)
+project(LeonidaFieldGuide VERSION 0.15.3 LANGUAGES CXX)
 
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   message(FATAL_ERROR "Configure with -DCMAKE_CXX_COMPILER=clang++")
@@ -14,6 +14,8 @@ endif()
 add_library(guide OBJECT
   src/game.cpp
   src/cards.cpp
+  src/field_positions.cpp
+  src/field_labels.cpp
   src/settings.cpp
   src/interior.cpp
   src/pickup_menu.cpp

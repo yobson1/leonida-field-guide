@@ -2,7 +2,7 @@
 #include "game.hpp"
 
 namespace guide {
-enum Kind { Unknown, Meteor, Card, Magazine, Jump, Car };
+enum Kind { Unknown, Meteor, Card, Magazine, Jump, Car, Flamingo };
 struct Item {
   U id;
   Kind kind;

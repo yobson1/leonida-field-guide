@@ -11,6 +11,8 @@ Kind classify(U category, Word model) {
     if (!c.sets.empty() && c.groupTitle(category))
       return c.kind;
   switch (category) {
+  case 0x66d7b9dd:
+    return Flamingo;
   case 0x364e85a0:
   case 0x6f99fad6:
     return Meteor;
