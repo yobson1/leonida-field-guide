@@ -152,6 +152,11 @@ std::array<std::atomic<U>, menu.size()> legendHandles{};
 // Index by pool slot, retaining the generation so a reused slot cannot
 // inherit the previous legend row's colours.
 std::array<std::atomic<Word>, 65536> legendOwners{};
+void registerLegendPin(U handle, Kind kind) {
+  if (handle && (handle >> 8) < legendOwners.size())
+    legendOwners[handle >> 8].store((Word(handle) << 32) | U(kind),
+                                    std::memory_order_relaxed);
+}
 std::atomic<U> paletteRepairs{};
 // 1.0.2.1: after 2a730f0 resolves the style, the legend caches colour
 // IDs separately from the map pin's RGB palette. R15 is the source pin.
@@ -171,9 +176,9 @@ void applyLegendColours(uintptr_t, pengvin_regs_t *r) {
   auto *draw = reinterpret_cast<U *>(r->rsp + 0x60);
   if (draw[2] != owner->pin.sprite)
     return;
-  constexpr U red = 0x4796d9d0, pink = 0x370af0f8, black = 0x8f8e8f11;
+  constexpr U gold = 0x75075276, pink = 0x370af0f8, black = 0x8f8e8f11;
   if (owner->kind == Meteor)
-    draw[0] = draw[1] = red;
+    draw[0] = draw[1] = gold;
   else if (owner->kind == Flamingo) {
     draw[0] = black;
     draw[1] = pink;
@@ -194,9 +199,7 @@ void legendIcon(uintptr_t, pengvin_regs_t *r) {
     owner = d->owner;
   } else
     return;
-  if (handle && (handle >> 8) < legendOwners.size())
-    legendOwners[handle >> 8].store((Word(handle) << 32) | U(owner->kind),
-                                    std::memory_order_relaxed);
+  registerLegendPin(handle, owner->kind);
   stylePin(readAt<Word>(host->title_base + 0x7bc6828), handle, owner->icon());
   ++legendTints;
 }
@@ -274,6 +277,9 @@ void syncPickup(Item &pickup, Word pool, LegendPath path) {
     return;
   auto previous = pickup.handle;
   syncItem(pickup, owner->pin.settings && !owner->pin.settings->enabled);
+  // Individual rows can reuse the world pin instead of creating a legend icon.
+  if (pickup.handle && pickup.handle != previous)
+    registerLegendPin(pickup.handle, pickup.kind);
   if (!pickup.handle || !pool)
     return;
   auto style = owner->pin;

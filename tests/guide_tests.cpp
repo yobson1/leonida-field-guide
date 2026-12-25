@@ -118,7 +118,8 @@ int main() {
       break;
     case 0xF812ADA38B08B2CD:
       assert(count == 3 && args[0] == 42 &&
-             (args[1] == 0x9ada7cc9 || args[1] == photoPin.sprite));
+             (args[1] == 0x9ada7cc9 || args[1] == photoPin.sprite ||
+              args[1] == 0xe33231c4 || args[1] == 0x4a9bc367));
       break;
     case MODEL:
       *out = args[0] == 123 ? 0x330de6c9bd1b2420ULL : 0;
@@ -257,9 +258,9 @@ int main() {
                  flamingoTitle));
   static_assert(
       !showPickup({explorationRoot, meteorTitle, 0xf16400ac}, flamingoTitle));
-  static_assert(collectionFor(Meteor)->icon().palette[0] == 0x1810b0);
+  static_assert(collectionFor(Meteor)->icon().palette[0] == 0x64d4ff);
   static_assert(collectionFor(Flamingo)->icon().palette[1] == 0xb665ff);
-  static_assert(collectionFor(Meteor)->icon().palette[1] == 0x1810b0);
+  static_assert(collectionFor(Meteor)->icon().palette[1] == 0x64d4ff);
   static_assert(collectionFor(Flamingo)->pin.palette[1] == 0xb665ff);
   static_assert(collectionFor(Meteor)->icon().sprite == 0x4a9bc367);
   static_assert(collectionFor(Flamingo)->icon().sprite == 0xe33231c4);
@@ -612,11 +613,11 @@ int main() {
     regs.rsp = Word(frame);
     regs.r15 = self;
     draw[0] = 0x8f8e8f11;
-    draw[1] = 0x75075276;
+    draw[1] = 0;
     draw[2] = owner.pin.sprite;
     hooks.at(0x2a74000)(0, &regs);
-    assert(draw[0] == (kind == Meteor ? 0x4796d9d0u : 0x8f8e8f11u));
-    assert(draw[1] == (kind == Meteor ? 0x4796d9d0u : 0x370af0f8u));
+    assert(draw[0] == (kind == Meteor ? 0x75075276u : 0x8f8e8f11u));
+    assert(draw[1] == (kind == Meteor ? 0x75075276u : 0x370af0f8u));
     assert(draw[2] == owner.pin.sprite);
     draw[1] = 0x75075276;
     draw[2] = cardPin.sprite;
@@ -627,6 +628,20 @@ int main() {
     hooks.at(0x2a74000)(0, &regs);
     assert(draw[1] == 0x75075276);
     marker[80] = 0x112;
+    // A submenu uses the actual pickup handle, with no legend creation hook.
+    expectedStyle = owner.pin.style;
+    found = false;
+    Item pickup{123, kind, xyz, 0, 0, 123};
+    pickup.setTitle = owner.title;
+    syncPickup(pickup, 0, {explorationRoot, owner.title, pickup.label});
+    assert(pickup.handle == 42);
+    regs.r15 = Word(markers[0]);
+    markers[0][80] = pickup.handle;
+    draw[0] = draw[1] = 0;
+    hooks.at(0x2a74000)(0, &regs);
+    assert(draw[0] == (kind == Meteor ? 0x75075276u : 0x8f8e8f11u));
+    assert(draw[1] == (kind == Meteor ? 0x75075276u : 0x370af0f8u));
+    syncItem(pickup, true);
     regs.rsp = regs.r15 = 0;
   }
   regs.rsi = Word(&cardSets[2].title);
