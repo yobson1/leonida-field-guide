@@ -149,6 +149,38 @@ void parentLookup(uintptr_t site, pengvin_regs_t *r) {
   ++parents;
 }
 std::array<std::atomic<U>, menu.size()> legendHandles{};
+// Index by pool slot, retaining the generation so a reused slot cannot
+// inherit the previous legend row's colours.
+std::array<std::atomic<Word>, 65536> legendOwners{};
+std::atomic<U> paletteRepairs{};
+// 1.0.2.1: after 2a730f0 resolves the style, the legend caches colour
+// IDs separately from the map pin's RGB palette. R15 is the source pin.
+// Change only this draw's foreground/background, preserving the sprite.
+void applyLegendColours(uintptr_t, pengvin_regs_t *r) {
+  if (!r->r15 || !r->rsp)
+    return;
+  const U handle = readAt<U>(r->r15 + 0x140);
+  if (!handle || (handle >> 8) >= legendOwners.size())
+    return;
+  const Word token = legendOwners[handle >> 8].load(std::memory_order_relaxed);
+  if ((token >> 32) != handle)
+    return;
+  const auto owner = collectionFor(static_cast<Kind>(U(token)));
+  if (!owner || owner->kind == Card)
+    return;
+  auto *draw = reinterpret_cast<U *>(r->rsp + 0x60);
+  if (draw[2] != owner->pin.sprite)
+    return;
+  constexpr U red = 0x4796d9d0, pink = 0x370af0f8, black = 0x8f8e8f11;
+  if (owner->kind == Meteor)
+    draw[0] = draw[1] = red;
+  else if (owner->kind == Flamingo) {
+    draw[0] = black;
+    draw[1] = pink;
+  } else
+    return;
+  ++paletteRepairs;
+}
 void legendIcon(uintptr_t, pengvin_regs_t *r) {
   U key = readAt<U>(r->rsi);
   auto i = menuIndex(key);
@@ -162,6 +194,9 @@ void legendIcon(uintptr_t, pengvin_regs_t *r) {
     owner = d->owner;
   } else
     return;
+  if (handle && (handle >> 8) < legendOwners.size())
+    legendOwners[handle >> 8].store((Word(handle) << 32) | U(owner->kind),
+                                    std::memory_order_relaxed);
   stylePin(readAt<Word>(host->title_base + 0x7bc6828), handle, owner->icon());
   ++legendTints;
 }
@@ -307,8 +342,10 @@ void refreshPickupRows() {
 void logPickupMenu() {
   report("pickup location blips resolved=%u pending=%u", pickupBlips.load(),
          pendingBlips.load());
-  report("pickup links parents=%u names=%u coords=%u legend styles=%u",
-         parents.load(), names.load(), coords.load(), legendTints.load());
+  report("pickup links parents=%u names=%u coords=%u legend styles=%u palette "
+         "repairs=%u",
+         parents.load(), names.load(), coords.load(), legendTints.load(),
+         paletteRepairs.load());
   report("pickup menu builds=%u definitions=%u row lookups=%u", builds.load(),
          definitions.load(), queries.load());
 }
@@ -346,6 +383,10 @@ void stagePickupMenu() {
     bool blip = callHook(0x3ce31fe, 0x2f6a610, locationBlip);
     report("pickup location blip hook=%d", blip);
     bool tint = hook(0x2b1be5c, {0x8b, 0xaf, 0x40, 1, 0, 0}, legendIcon);
+    bool palette =
+        tint && hook(0x2a74000, {0x48, 0x8b, 0x84, 0x24, 0xf8, 0, 0, 0},
+                     applyLegendColours);
+    report("Legend palette hook=%d", palette);
     bool path = hook(0x2b1ad47, {0x89, 0xfa, 0x41, 0xff, 0xc8}, parentLookup);
     bool reverse =
         hook(0x2b1bef2, {0x89, 0xc8, 0x41, 0xff, 0xc9}, parentLookup);

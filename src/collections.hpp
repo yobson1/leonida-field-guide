@@ -18,7 +18,7 @@ inline constexpr Collection collections[] = {
     {Card, cardsTitle, cardPin, cardSets, cardKeys, cardPosition},
     {Meteor,
      meteorTitle,
-     fieldPin(hash("blip_ambient_collectible_meteorite"), 0x3991ff,
+     fieldPin(hash("blip_ambient_collectible_meteorite"), 0x1810b0,
               &meteorSettings, true),
      {},
      {},

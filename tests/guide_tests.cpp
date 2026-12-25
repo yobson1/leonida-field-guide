@@ -257,9 +257,9 @@ int main() {
                  flamingoTitle));
   static_assert(
       !showPickup({explorationRoot, meteorTitle, 0xf16400ac}, flamingoTitle));
-  static_assert(collectionFor(Meteor)->icon().palette[0] == 0x3991ff);
+  static_assert(collectionFor(Meteor)->icon().palette[0] == 0x1810b0);
   static_assert(collectionFor(Flamingo)->icon().palette[1] == 0xb665ff);
-  static_assert(collectionFor(Meteor)->icon().palette[1] == 0x3991ff);
+  static_assert(collectionFor(Meteor)->icon().palette[1] == 0x1810b0);
   static_assert(collectionFor(Flamingo)->pin.palette[1] == 0xb665ff);
   static_assert(collectionFor(Meteor)->icon().sprite == 0x4a9bc367);
   static_assert(collectionFor(Flamingo)->icon().sprite == 0xe33231c4);
@@ -564,7 +564,7 @@ int main() {
     return true;
   };
   stagePickupMenu();
-  assert(hooks.size() == 12);
+  assert(hooks.size() == 13);
   Word roots[10][5]{}, sections[3][5]{}, collectors[2][5]{};
   Word layout[15] = {0xa0000000aULL, (Word)roots};
   pengvin_regs_t regs{};
@@ -602,6 +602,33 @@ int main() {
   api.title_base = Word(&managerAddr) - 0x7bc6828;
   regs.rdi = self;
   marker[34] = cardPin.style;
+  for (auto kind : {Meteor, Flamingo}) {
+    const auto &owner = *collectionFor(kind);
+    regs.rsi = Word(&owner.title);
+    marker[64] = owner.pin.sprite;
+    hooks.at(0x2b1be5c)(0, &regs);
+    U frame[28]{};
+    auto draw = frame + 24;
+    regs.rsp = Word(frame);
+    regs.r15 = self;
+    draw[0] = 0x8f8e8f11;
+    draw[1] = 0x75075276;
+    draw[2] = owner.pin.sprite;
+    hooks.at(0x2a74000)(0, &regs);
+    assert(draw[0] == (kind == Meteor ? 0x4796d9d0u : 0x8f8e8f11u));
+    assert(draw[1] == (kind == Meteor ? 0x4796d9d0u : 0x370af0f8u));
+    assert(draw[2] == owner.pin.sprite);
+    draw[1] = 0x75075276;
+    draw[2] = cardPin.sprite;
+    hooks.at(0x2a74000)(0, &regs);
+    assert(draw[1] == 0x75075276);
+    marker[80] = 0x113;
+    draw[2] = owner.pin.sprite;
+    hooks.at(0x2a74000)(0, &regs);
+    assert(draw[1] == 0x75075276);
+    marker[80] = 0x112;
+    regs.rsp = regs.r15 = 0;
+  }
   regs.rsi = Word(&cardSets[2].title);
   marker[64] = cardPin.sprite;
   marker[60] = 0xff64d4ff;
