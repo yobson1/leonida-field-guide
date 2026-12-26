@@ -54,6 +54,18 @@ std::optional<Position> Interior::world(Word placement, Position local) const {
           (placement - first) / 80 >= count)
         continue;
       Word key = list(0x1f8).get<Word>(i);
+      // Burg habitats share fixtures defined by the room archetype.
+      // These two unrotated parents are absent from the instance list.
+      if (readAt<Word>(room + 32) == 0x1e011b1f4f8ef302 &&
+          (key == 0xb5a1bbbb64855c50 || key == 0x4d2c0f189e74905c)) {
+        const Position fixture =
+            key == 0xb5a1bbbb64855c50
+                ? Position{-0.091033f, 0.090383f, 1.162885f, 0}
+                : Position{-0.445313f, 0.971924f, 0.502808f, 0};
+        return shelfWorld(
+            readAt<Position>(room + 56), readAt<Position>(room + 16),
+            {fixture.x + local.x, fixture.y + local.y, fixture.z + local.z, 0});
+      }
       auto ids = list(0xe8);
       if (!key || ids.count > 8192)
         continue;

@@ -55,6 +55,20 @@ static void testInterior() {
   instance = 2;
   assert(!resolve());
   instance = 1;
+  Word fixture = 0xb5a1bbbb64855c50;
+  list(0x1f8, (Word)&fixture);
+  assert(!resolve());
+  room[4] = 0x1e011b1f4f8ef302;
+  Position origin{-9680.501953f, 3352.990479f, -30.277784f, 0},
+      rotation{0, 0, 0, 1};
+  memcpy(room + 7, &origin, sizeof origin);
+  memcpy(room + 2, &rotation, sizeof rotation);
+  auto burg =
+      interior.world((Word)placement, {-2.367188f, -1.098633f, -0.245375f, 0});
+  assert(burg && fabs(burg->x + 9682.959961f) < 0.001 &&
+         fabs(burg->y - 3351.982178f) < 0.001 &&
+         fabs(burg->z + 29.360273f) < 0.001);
+  list(0x1f8, (Word)&key);
   group[5] = 1;
   assert(!resolve());
 }
@@ -284,6 +298,8 @@ int main() {
     items.clear();
   };
   checkField(Meteor, 0x364e85a0, 0x17db0e75, 281, -4084.771f, &meteorSettings);
+  checkField(Meteor, 0x6f99fad6, 0xe7996c30, 233, -9682.959961f,
+             &meteorSettings);
   checkField(Flamingo, 0x66d7b9dd, 0x078f29e6, 18, -4074.216f,
              &flamingoSettings);
   node.id = 123;
