@@ -1,6 +1,7 @@
 #include "registry.hpp"
 #include "collections.hpp"
 #include <algorithm>
+#include <span>
 
 namespace guide {
 Audit audit;
@@ -38,6 +39,7 @@ void scan(Table table) {
   // game_scarlett_master 1.0.2.1: lookup RVA 154f340, chain lookup 504440.
   for (int budget = 32; budget-- && bucket < table.count;) {
     Word p = readAt<Word>(table.buckets + 8 * bucket);
+    const auto bucketStart = items.size();
     for (int depth = 0; p && depth < 128; depth++) {
       auto node = readAt<Node>(p);
       p = node.next;
@@ -49,6 +51,13 @@ void scan(Table table) {
         continue;
       U category = readAt<U>(data + 0x30);
       auto kind = classify(category, model);
+      // Both meteorite groups contain #168. Equal IDs share a hash bucket.
+      if (kind == Meteor &&
+          std::ranges::any_of(
+              std::span(items).subspan(bucketStart), [&](const Item &item) {
+                return item.kind == Meteor && item.id == node.id;
+              }))
+        continue;
       static std::unordered_map<U, bool> reported;
       if (reported.size() < 256 && !reported.contains(category)) {
         reported[category] = true;

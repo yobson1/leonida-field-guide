@@ -297,9 +297,21 @@ int main() {
            fabs(items.front().pos.x - x) < 0.001f);
     items.clear();
   };
+  checkField(Meteor, 0x364e85a0, 0x8970b320, 124, -671.973633f,
+             &meteorSettings);
   checkField(Meteor, 0x364e85a0, 0x17db0e75, 281, -4084.771f, &meteorSettings);
   checkField(Meteor, 0x6f99fad6, 0xe7996c30, 233, -9682.959961f,
              &meteorSettings);
+  checkField(Meteor, 0x6f99fad6, 0x3d3c36d9, 304, -8774.171875f,
+             &meteorSettings);
+  checkField(Meteor, 0x6f99fad6, 0x8a694f28, 312, -2810.858643f,
+             &meteorSettings);
+  auto duplicate = node;
+  duplicate.id = 0xbb37d528;
+  node.next = Word(&duplicate);
+  checkField(Meteor, 0x364e85a0, 0xbb37d528, 168, -8797.083008f,
+             &meteorSettings);
+  node.next = 0;
   checkField(Flamingo, 0x66d7b9dd, 0x078f29e6, 18, -4074.216f,
              &flamingoSettings);
   node.id = 123;

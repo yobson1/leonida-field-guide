@@ -8,7 +8,7 @@ and works offline.
   entries appear first in purple, followed by completed entries in white.
 - Browse uncollected cards by set. Gold pins disappear when you pick up a card.
   Includes all 480 card locations across all 18 sets.
-- Find 296 meteorites and 125 cocaine flamingos.
+- Find 311 meteorites and 125 cocaine flamingos.
   Each has a numbered entry under Exploration → Collectors.
 
 **Compatibility** — Linux x86-64, PengVIn, game build `game_scarlett_master 1.0.2.1`.
